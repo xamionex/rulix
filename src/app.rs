@@ -201,6 +201,9 @@ impl RulixApp {
                 if kind == "monster" {
                     catalog::set_who(&choices);
                 }
+                if kind == "item" {
+                    catalog::set_any_item(&choices);
+                }
                 set_choices(&kind, choices);
             }
             Some("log") => {
@@ -430,8 +433,13 @@ impl eframe::App for RulixApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let now = ui.input(|i| i.time);
         self.read_link(now);
-        if self.save_at.is_some_and(|at| at <= now) {
-            self.save_now();
+        if let Some(at) = self.save_at {
+            if at <= now {
+                self.save_now();
+            } else {
+                // The window can wake up a little early, and then nothing else would wake it again.
+                ui.ctx().request_repaint_after_secs((at - now) as f32);
+            }
         }
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("bottom").show(ui, |ui| self.bottom(ui));
