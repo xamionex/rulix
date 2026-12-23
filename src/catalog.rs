@@ -1,0 +1,213 @@
+//! The nodes on offer, read from the same `nodes.json` that the mods use.
+
+use sas_parser::Game;
+use sas_ui::script::api::{ApiFn, Catalog, Choice, EventDef, ParamDef, set_catalog, set_choices};
+use serde::Deserialize;
+use std::sync::OnceLock;
+
+const NODES: &str = include_str!("../nodes.json");
+
+#[derive(Deserialize)]
+struct NodeFile {
+    categories: Vec<String>,
+    events: Vec<Node>,
+    functions: Vec<Node>,
+}
+
+#[derive(Deserialize)]
+struct Node {
+    name: String,
+    title: String,
+    category: String,
+    params: Vec<Param>,
+    #[serde(default)]
+    outputs: Vec<String>,
+    #[serde(default)]
+    returns: bool,
+    #[serde(default)]
+    simple: bool,
+    /// Games that have this node. Missing means both.
+    games: Option<Vec<String>>,
+    doc: String,
+}
+
+#[derive(Deserialize)]
+struct Param {
+    name: String,
+    #[serde(rename = "type")]
+    ty: String,
+    default: String,
+}
+
+/// The catalogs live as long as the app, so their texts can too.
+fn text(value: String) -> &'static str {
+    Box::leak(value.into_boxed_str())
+}
+
+fn texts(values: Vec<String>) -> &'static [&'static str] {
+    leak(values.into_iter().map(text).collect())
+}
+
+fn leak<T>(items: Vec<T>) -> &'static [T] {
+    Box::leak(items.into_boxed_slice())
+}
+
+pub fn game_key(game: Game) -> &'static str {
+    match game {
+        Game::Sas1 => "sas1",
+        Game::Sas2 => "sas2",
+    }
+}
+
+fn build(game: Game) -> Catalog {
+    let file: NodeFile = serde_json::from_str(NODES).expect("nodes.json is valid");
+    let mut unavailable = Vec::new();
+    let mut supported = |node: &Node| {
+        let ok = node.games.as_ref().is_none_or(|games| games.iter().any(|g| g == game_key(game)));
+        if !ok {
+            let message = format!("{} does not exist in {}", node.title, game.label());
+            unavailable.push((text(node.name.clone()), text(message)));
+        }
+        ok
+    };
+    let params = |params: Vec<Param>| {
+        leak(
+            params
+                .into_iter()
+                .map(|p| ParamDef {
+                    name: text(p.name),
+                    ty: text(p.ty),
+                    default: text(p.default),
+                })
+                .collect(),
+        )
+    };
+    let events = leak(
+        file.events
+            .into_iter()
+            .filter(&mut supported)
+            .map(|node| EventDef {
+                name: text(node.name),
+                title: text(node.title),
+                category: text(node.category),
+                params: params(node.params),
+                outputs: texts(node.outputs),
+                doc: text(node.doc),
+            })
+            .collect(),
+    );
+    let functions = leak(
+        file.functions
+            .into_iter()
+            .filter(&mut supported)
+            .map(|node| {
+                let names: Vec<_> = node.params.iter().map(|p| p.name.as_str()).collect();
+                ApiFn {
+                    signature: text(format!("{}({})", node.name, names.join(", "))),
+                    min_args: names.len(),
+                    max_args: names.len(),
+                    returns_value: node.returns,
+                    category: text(node.category),
+                    name: text(node.name),
+                    doc: text(node.doc),
+                    simple: node.simple,
+                    title: text(node.title),
+                    params: params(node.params),
+                }
+            })
+            .collect(),
+    );
+    Catalog {
+        standalone: true,
+        functions,
+        events,
+        categories: texts(file.categories),
+        unavailable: leak(unavailable),
+    }
+}
+
+/// Offer the nodes of this game in the editor.
+pub fn use_game(game: Game) {
+    static CATALOGS: OnceLock<[Catalog; 2]> = OnceLock::new();
+    let [sas1, sas2] = CATALOGS.get_or_init(|| [build(Game::Sas1), build(Game::Sas2)]);
+    set_catalog(match game {
+        Game::Sas1 => sas1,
+        Game::Sas2 => sas2,
+    });
+    // The lists of the last game are wrong now. The running game sends its own when it connects.
+    for ty in ["monster", "sound", "buff"] {
+        set_choices(ty, Vec::new());
+    }
+    set_who(&[]);
+    set_choices("key", keys());
+}
+
+/// "Who" settings take a group or one kind of monster.
+pub fn set_who(monsters: &[Choice]) {
+    let groups = [("anyone", "Anyone"), ("player", "Players"), ("enemy", "Enemies"), ("boss", "Bosses")];
+    let groups = groups.map(|(value, label)| Choice {
+        value: text_literal(value),
+        label: label.to_string(),
+    });
+    set_choices("who", groups.into_iter().chain(monsters.iter().cloned()).collect());
+}
+
+/// Picker values are script text, so names are quoted.
+pub fn text_literal(text: &str) -> String {
+    sas_ui::script::format::format_expr(&sas_ui::script::ast::Expr::Str { value: text.to_string() })
+}
+
+fn keys() -> Vec<Choice> {
+    let letters = ('A'..='Z').map(|c| (c.to_string(), c.to_string()));
+    let digits = (0..=9).map(|d| (format!("D{d}"), d.to_string()));
+    let numpad = (0..=9).map(|d| (format!("NumPad{d}"), format!("Numpad {d}")));
+    let function = (1..=12).map(|n| (format!("F{n}"), format!("F{n}")));
+    let named = ["Space", "Enter", "Tab", "LeftShift", "LeftControl", "LeftAlt", "Up", "Down", "Left", "Right"];
+    let named = named.map(|n| (n.to_string(), n.to_string()));
+    letters
+        .chain(digits)
+        .chain(function)
+        .chain(numpad)
+        .chain(named)
+        .map(|(value, label)| Choice {
+            value: text_literal(&value),
+            label,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sas_ui::script::graph::GraphScript;
+    use sas_ui::script::graph_validate::validate_graph_script;
+    use sas_ui::script::{api, parse_expr_text};
+    use std::collections::{BTreeMap, HashSet};
+
+    /// One test, because the active catalog is shared by the whole process.
+    #[test]
+    fn nodes_and_fixtures_are_valid_for_both_games() {
+        let fixtures: BTreeMap<String, GraphScript> = serde_json::from_str(include_str!("../tests/fixtures.json")).unwrap();
+        for game in [Game::Sas1, Game::Sas2] {
+            use_game(game);
+            let catalog = api::catalog();
+            let mut names = HashSet::new();
+            for name in catalog.functions.iter().map(|f| f.name).chain(catalog.events.iter().map(|e| e.name)) {
+                assert!(names.insert(name), "{name} exists twice");
+            }
+            for func in catalog.functions {
+                assert!(catalog.categories.contains(&func.category), "{} has no category", func.name);
+            }
+            let params = catalog.functions.iter().map(|f| (f.name, f.params));
+            for (name, params) in params.chain(catalog.events.iter().map(|e| (e.name, e.params))) {
+                for param in params {
+                    assert!(parse_expr_text(param.default).is_ok(), "default of {name}.{}", param.name);
+                }
+            }
+            for (name, script) in &fixtures {
+                let errors = validate_graph_script(script);
+                assert!(errors.is_empty(), "{name}: {errors:?}");
+            }
+        }
+    }
+}

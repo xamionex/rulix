@@ -1,0 +1,21 @@
+[package]
+name = "rulix"
+version = "0.1.0"
+edition = "2024"
+description = "Node based rules that change Salt and Sanctuary and Salt and Sacrifice while they run"
+
+[dependencies]
+sas-parser = { git = "https://github.com/xamionex/sas-parser.git" }
+sas-ui = { git = "https://github.com/xamionex/sas-ui.git" }
+eframe = { version = "0.36.2", features = ["glow"] }
+egui = "0.36.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+dirs = "7.0.0"
+rfd = "0.18.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

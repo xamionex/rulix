@@ -1,0 +1,468 @@
+//! The window: rules on the left, the node editor on the right, messages at the bottom.
+
+use crate::catalog;
+use crate::config::Config;
+use crate::link::{Link, LinkEvent};
+use crate::rules::{Rule, RuleFile, mod_folder, starter_script};
+use crate::steam;
+use egui::{Color32, RichText};
+use sas_parser::{Game, detect_game_folder};
+use sas_ui::node_editor::support::editor_visuals;
+use sas_ui::node_editor::{EditorMode, LiveMark, NodeEditorState, edit_script, open_script};
+use sas_ui::script::api::{Choice, set_choices};
+use sas_ui::script::graph_validate::validate_graph_script;
+use sas_ui::{Theme, ThemeEditorState, show_theme_window};
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+
+/// Typing is saved and sent when it stops for this long, in seconds.
+const SAVE_DELAY: f64 = 0.4;
+const MAX_LOG: usize = 500;
+
+/// What the game told us about itself.
+#[derive(Default)]
+struct GameState {
+    in_world: bool,
+    on: bool,
+    paused: String,
+    /// Rules the mod stopped, with the reason.
+    stopped: HashMap<String, String>,
+}
+
+pub struct RulixApp {
+    config: Config,
+    game: Game,
+    rules: RuleFile,
+    /// Set when the rule file can't be read. Nothing is saved then.
+    broken: Option<String>,
+    selected: Option<String>,
+    editor: NodeEditorState,
+    link: Option<Link>,
+    state: GameState,
+    /// Node activity by rule and node path.
+    live: HashMap<String, HashMap<String, LiveMark>>,
+    log: VecDeque<String>,
+    message: Option<String>,
+    save_at: Option<f64>,
+    confirm_delete: Option<String>,
+    theme: Theme,
+    theme_open: bool,
+    theme_editor: ThemeEditorState,
+}
+
+impl RulixApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let mut config = Config::load();
+        for (game, folder) in steam::find_games() {
+            if config.game_folder(game).is_none_or(|old| detect_game_folder(old) != Some(game)) {
+                config.set_game_folder(game, folder);
+            }
+        }
+        if let Some(theme) = &config.theme {
+            theme.apply(&cc.egui_ctx);
+        }
+        let game = if config.sas1_open { Game::Sas1 } else { Game::Sas2 };
+        let mut app = Self {
+            theme: config.theme.clone().unwrap_or_else(Theme::dark),
+            config,
+            game,
+            rules: RuleFile::default(),
+            broken: None,
+            selected: None,
+            editor: NodeEditorState::default(),
+            link: None,
+            state: GameState::default(),
+            live: HashMap::new(),
+            log: VecDeque::new(),
+            message: None,
+            save_at: None,
+            confirm_delete: None,
+            theme_open: false,
+            theme_editor: ThemeEditorState::default(),
+        };
+        app.open_game(game, &cc.egui_ctx);
+        app
+    }
+
+    fn open_game(&mut self, game: Game, ctx: &egui::Context) {
+        self.save_now();
+        self.game = game;
+        self.config.sas1_open = game == Game::Sas1;
+        self.save_config();
+        catalog::use_game(game);
+        self.link = None;
+        self.state = GameState::default();
+        self.live.clear();
+        self.broken = None;
+        self.rules = RuleFile::default();
+        if let Some(folder) = self.config.game_folder(game) {
+            match RuleFile::load(folder) {
+                Ok(rules) => self.rules = rules,
+                Err(error) => self.broken = Some(error),
+            }
+            let ctx = ctx.clone();
+            self.link = Some(Link::new(mod_folder(folder), move || ctx.request_repaint()));
+        }
+        self.select(self.rules.rules.first().map(|r| r.id.clone()));
+    }
+
+    fn save_config(&mut self) {
+        if let Err(error) = self.config.save() {
+            self.message = Some(error);
+        }
+    }
+
+    fn select(&mut self, id: Option<String>) {
+        self.selected = id;
+        self.editor = NodeEditorState::default();
+    }
+
+    /// Save soon. Edits come in one letter at a time.
+    fn changed(&mut self, ctx: &egui::Context) {
+        self.save_at = Some(ctx.input(|i| i.time) + SAVE_DELAY);
+        ctx.request_repaint_after_secs(SAVE_DELAY as f32);
+    }
+
+    fn save_now(&mut self) {
+        if self.save_at.take().is_none() || self.broken.is_some() {
+            return;
+        }
+        if let Some(folder) = self.config.game_folder(self.game)
+            && let Err(error) = self.rules.save(folder)
+        {
+            self.message = Some(error);
+        }
+        self.send_rules();
+    }
+
+    /// Rules with mistakes are sent as switched off, so half finished edits never run.
+    fn send_rules(&mut self) {
+        let mut file = self.rules.for_game();
+        for rule in &mut file.rules {
+            rule.enabled &= validate_graph_script(&rule.script).is_empty();
+        }
+        if let Some(link) = &mut self.link {
+            link.send(&json!({ "type": "rules", "rules": file.rules }));
+        }
+    }
+
+    fn read_link(&mut self, now: f64) {
+        while let Some(event) = self.link.as_mut().and_then(Link::poll) {
+            match event {
+                LinkEvent::Connected(_) => self.send_rules(),
+                LinkEvent::Disconnected => {
+                    self.state = GameState::default();
+                    self.live.clear();
+                }
+                LinkEvent::Message(message) => self.on_message(&message, now),
+            }
+        }
+    }
+
+    fn on_message(&mut self, message: &Value, now: f64) {
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+        let rows = |key: &str| message[key].as_array().cloned().unwrap_or_default();
+        match message["type"].as_str() {
+            Some("state") => {
+                self.state = GameState {
+                    in_world: message["in_world"].as_bool().unwrap_or_default(),
+                    on: message["on"].as_bool().unwrap_or_default(),
+                    paused: text(&message["paused"]),
+                    stopped: message["stopped"]
+                        .as_object()
+                        .map(|m| m.iter().map(|(id, reason)| (id.clone(), text(reason))).collect())
+                        .unwrap_or_default(),
+                };
+            }
+            Some("live") => {
+                for row in rows("ran") {
+                    let marks = self.live.entry(text(&row[0])).or_default();
+                    let error = marks.get(&text(&row[1])).and_then(|m| m.error.clone());
+                    marks.insert(text(&row[1]), LiveMark { time: now, error });
+                }
+                for row in rows("errors") {
+                    let mark = LiveMark { time: now, error: Some(text(&row[2])) };
+                    self.live.entry(text(&row[0])).or_default().insert(text(&row[1]), mark);
+                }
+            }
+            Some("choices") => {
+                let kind = text(&message["of"]);
+                let choices: Vec<_> = rows("choices")
+                    .iter()
+                    .map(|row| {
+                        let value = text(&row[0]);
+                        Choice {
+                            // Effects are numbers, everything else is a name.
+                            value: if kind == "buff" { value } else { catalog::text_literal(&value) },
+                            label: text(&row[1]),
+                        }
+                    })
+                    .collect();
+                if kind == "monster" {
+                    catalog::set_who(&choices);
+                }
+                set_choices(&kind, choices);
+            }
+            Some("log") => {
+                self.log.push_back(text(&message["text"]));
+                if self.log.len() > MAX_LOG {
+                    self.log.pop_front();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            for game in [Game::Sas1, Game::Sas2] {
+                if ui.selectable_label(self.game == game, game.label()).clicked() && self.game != game {
+                    self.open_game(game, ui.ctx());
+                }
+            }
+            ui.separator();
+            let connected = self.link.as_ref().is_some_and(Link::connected);
+            let (color, status) = if !connected {
+                (ui.visuals().weak_text_color(), "Game not running".to_string())
+            } else if !self.state.on {
+                (ui.visuals().warn_fg_color, "Rules are switched off".to_string())
+            } else if !self.state.paused.is_empty() {
+                (ui.visuals().warn_fg_color, self.state.paused.clone())
+            } else if self.state.in_world {
+                (Color32::from_rgb(90, 190, 90), "Live".to_string())
+            } else {
+                (Color32::from_rgb(90, 190, 90), "Connected, waiting for you to enter the world".to_string())
+            };
+            ui.label(RichText::new(status).color(color));
+            if connected && ui.button(if self.state.on { "Switch rules off" } else { "Switch rules on" }).clicked() {
+                let on = !self.state.on;
+                if let Some(link) = &mut self.link {
+                    link.send(&json!({ "type": "switch", "on": on }));
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Theme").clicked() {
+                    self.theme_open = true;
+                }
+                if ui.button("Game folder...").clicked() {
+                    self.choose_folder(ui.ctx());
+                }
+            });
+        });
+    }
+
+    fn choose_folder(&mut self, ctx: &egui::Context) {
+        let Some(folder) = rfd::FileDialog::new().set_title("Choose a game folder").pick_folder() else {
+            return;
+        };
+        match detect_game_folder(&folder) {
+            Some(game) => {
+                self.save_now();
+                self.config.set_game_folder(game, folder);
+                self.open_game(game, ctx);
+            }
+            None => self.message = Some("This folder does not contain one of the games".to_string()),
+        }
+    }
+
+    fn rule_list(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("Rules");
+            if ui.button("New").clicked() {
+                let id = self.rules.add("New rule", starter_script());
+                self.select(Some(id));
+                self.changed(ui.ctx());
+            }
+        });
+        let mut changed = false;
+        let mut select = None;
+        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+            for rule in &mut self.rules.rules {
+                ui.horizontal(|ui| {
+                    changed |= ui.checkbox(&mut rule.enabled, "").on_hover_text("Run this rule").changed();
+                    let selected = self.selected.as_ref() == Some(&rule.id);
+                    let problem = problem(rule, &self.state);
+                    let mut name = RichText::new(&rule.name);
+                    if problem.is_some() {
+                        name = name.color(ui.visuals().error_fg_color);
+                    }
+                    let mut label = ui.selectable_label(selected, name);
+                    if let Some(problem) = problem {
+                        label = label.on_hover_text(problem);
+                    }
+                    if label.clicked() && !selected {
+                        select = Some(rule.id.clone());
+                    }
+                });
+            }
+        });
+        if changed {
+            self.changed(ui.ctx());
+        }
+        if select.is_some() {
+            self.select(select);
+        }
+        ui.separator();
+        self.rule_details(ui);
+    }
+
+    fn rule_details(&mut self, ui: &mut egui::Ui) {
+        let Some(index) = self.rules.rules.iter().position(|r| Some(&r.id) == self.selected.as_ref()) else {
+            return;
+        };
+        let rule = &mut self.rules.rules[index];
+        if ui.text_edit_singleline(&mut rule.name).changed() {
+            rule.script.name = rule.name.clone();
+            self.changed(ui.ctx());
+        }
+        ui.horizontal(|ui| {
+            let can_test = self.state.in_world && self.state.on;
+            if ui
+                .add_enabled(can_test, egui::Button::new("Test"))
+                .on_hover_text("Run this rule now in the game, as if it was started")
+                .on_disabled_hover_text("Enter the world in the game first")
+                .clicked()
+            {
+                self.save_now();
+                self.test(index);
+            }
+            if ui.button("Copy").on_hover_text("Make a second rule like this one").clicked() {
+                let rule = self.rules.rules[index].clone();
+                let id = self.rules.add(&format!("{} copy", rule.name), rule.script);
+                self.select(Some(id));
+                self.changed(ui.ctx());
+            }
+            let id = self.rules.rules[index].id.clone();
+            let sure = self.confirm_delete.as_ref() == Some(&id);
+            if ui.button(if sure { "Really delete?" } else { "Delete" }).clicked() {
+                if sure {
+                    self.confirm_delete = None;
+                    self.rules.rules.remove(index);
+                    let next = self.rules.rules.get(index).or(self.rules.rules.last()).map(|r| r.id.clone());
+                    self.select(next);
+                    self.changed(ui.ctx());
+                } else {
+                    self.confirm_delete = Some(id);
+                }
+            }
+        });
+    }
+
+    fn test(&mut self, index: usize) {
+        let rule = &self.rules.rules[index];
+        let starters: Vec<_> = rule.script.graph.nodes.iter().filter(|(_, n)| n.kind.is_event()).map(|(id, _)| id.clone()).collect();
+        // With a starter selected in the editor only that one runs.
+        let picked: Vec<_> = starters.iter().filter(|id| self.editor.selected_nodes.contains(*id)).cloned().collect();
+        let id = rule.id.clone();
+        for node in if picked.is_empty() { starters } else { picked } {
+            if let Some(link) = &mut self.link {
+                link.send(&json!({ "type": "test", "rule": id, "node": node }));
+            }
+        }
+    }
+
+    fn show_editor(&mut self, ui: &mut egui::Ui) {
+        let theme = editor_visuals(ui.style(), None);
+        let Some(rule) = self.rules.rules.iter_mut().find(|r| Some(&r.id) == self.selected.as_ref()) else {
+            ui.centered_and_justified(|ui| ui.label("Make a new rule to start"));
+            return;
+        };
+        open_script(&mut self.editor, &rule.id, &rule.script);
+        // Nodes inside functions are reported with the function in front.
+        let prefix = match (self.editor.mode, &self.editor.selected_function) {
+            (EditorMode::Functions, Some(function)) => format!("{function}/"),
+            _ => String::new(),
+        };
+        self.editor.live = self
+            .live
+            .get(&rule.id)
+            .into_iter()
+            .flatten()
+            .filter_map(|(path, mark)| {
+                let node = path.strip_prefix(&prefix)?;
+                (!node.contains('/')).then(|| (node.to_string(), mark.clone()))
+            })
+            .collect();
+        let outcome = edit_script(ui, &mut rule.script, &mut self.editor, &rule.name, &theme);
+        if outcome.changed {
+            // Old errors may be fixed now. The game reports them again if not.
+            self.live.remove(&rule.id);
+            self.changed(ui.ctx());
+        }
+        if outcome.close {
+            self.select(None);
+        }
+    }
+
+    fn bottom(&mut self, ui: &mut egui::Ui) {
+        if let Some(message) = self.message.clone() {
+            ui.horizontal(|ui| {
+                ui.colored_label(ui.visuals().error_fg_color, message);
+                if ui.small_button("Close").clicked() {
+                    self.message = None;
+                }
+            });
+        }
+        egui::CollapsingHeader::new(format!("Log ({})", self.log.len())).id_salt("log").show(ui, |ui| {
+            if ui.small_button("Clear").clicked() {
+                self.log.clear();
+            }
+            egui::ScrollArea::vertical().max_height(160.0).stick_to_bottom(true).auto_shrink([false, true]).show(ui, |ui| {
+                for line in &self.log {
+                    ui.monospace(line);
+                }
+            });
+        });
+    }
+}
+
+/// Why a rule does not run, or nothing when it is fine.
+fn problem(rule: &Rule, state: &GameState) -> Option<String> {
+    if let Some(reason) = state.stopped.get(&rule.id) {
+        return Some(format!("Stopped: {reason}. Change the rule or switch it off and on to try again."));
+    }
+    let errors = validate_graph_script(&rule.script);
+    let first = errors.first()?;
+    Some(format!("This rule has mistakes and does not run: {}", first.message))
+}
+
+impl eframe::App for RulixApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let now = ui.input(|i| i.time);
+        self.read_link(now);
+        if self.save_at.is_some_and(|at| at <= now) {
+            self.save_now();
+        }
+        egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        egui::Panel::bottom("bottom").show(ui, |ui| self.bottom(ui));
+        if let Some(error) = self.broken.clone() {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+                ui.label("Fix or remove the file and choose the game again. Rulix does not touch it.");
+            });
+            return;
+        }
+        if self.config.game_folder(self.game).is_none() {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.centered_and_justified(|ui| ui.label(format!("{} was not found. Choose its folder at the top right.", self.game.label())))
+            });
+            return;
+        }
+        egui::Panel::left("rules").default_size(240.0).show(ui, |ui| self.rule_list(ui));
+        egui::CentralPanel::default().show(ui, |ui| self.show_editor(ui));
+        let response = show_theme_window(ui.ctx(), &mut self.theme_open, &mut self.theme, &mut self.theme_editor);
+        if response.reset_default {
+            self.config.theme = None;
+            Theme::reset_context(ui.ctx());
+            self.save_config();
+        } else if response.changed {
+            self.config.theme = Some(self.theme.clone());
+            self.theme.apply(ui.ctx());
+            self.save_config();
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_now();
+    }
+}
