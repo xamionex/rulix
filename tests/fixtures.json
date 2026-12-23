@@ -1,0 +1,842 @@
+{
+ "wait": {
+  "schema_version": 2,
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "function": "on_kill"
+    },
+    "a": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "binary",
+       "op": "add",
+       "left": {
+        "kind": "str",
+        "value": "before "
+       },
+       "right": {
+        "kind": "ident",
+        "name": "target"
+       }
+      }
+     },
+     "function": "log"
+    },
+    "w": {
+     "kind": "wait",
+     "inputs": {
+      "seconds": {
+       "kind": "number",
+       "value": 1
+      }
+     }
+    },
+    "c": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "number",
+       "value": 0
+      }
+     },
+     "function": "log"
+    },
+    "t": {
+     "kind": "binary",
+     "inputs": {
+      "left": {
+       "kind": "str",
+       "value": "after "
+      },
+      "right": {
+       "kind": "number",
+       "value": 0
+      }
+     },
+     "op_binary": "add"
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "a",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "a",
+     "from_port": "exec_out",
+     "to": "w",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "w",
+     "from_port": "exec_out",
+     "to": "c",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "e",
+     "from_port": "ev_target",
+     "to": "t",
+     "to_port": "right"
+    },
+    {
+     "from": "t",
+     "from_port": "out",
+     "to": "c",
+     "to_port": "arg0"
+    }
+   ]
+  },
+  "functions": {}
+ },
+ "loops": {
+  "schema_version": 2,
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "function": "on_kill"
+    },
+    "r": {
+     "kind": "repeat",
+     "inputs": {
+      "count": {
+       "kind": "number",
+       "value": 5
+      }
+     }
+    },
+    "if": {
+     "kind": "if",
+     "inputs": {
+      "cond0": {
+       "kind": "binary",
+       "op": "eq",
+       "left": {
+        "kind": "ident",
+        "name": "index"
+       },
+       "right": {
+        "kind": "number",
+        "value": 2
+       }
+      }
+     },
+     "branches": 1
+    },
+    "br": {
+     "kind": "break",
+     "inputs": {}
+    },
+    "l": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "ident",
+       "name": "index"
+      }
+     },
+     "function": "log"
+    },
+    "f": {
+     "kind": "for_each",
+     "inputs": {
+      "list": {
+       "kind": "list",
+       "items": [
+        {
+         "kind": "str",
+         "value": "a"
+        },
+        {
+         "kind": "str",
+         "value": "b"
+        },
+        {
+         "kind": "str",
+         "value": "c"
+        }
+       ]
+      }
+     },
+     "variable": "item"
+    },
+    "if2": {
+     "kind": "if",
+     "inputs": {
+      "cond0": {
+       "kind": "binary",
+       "op": "eq",
+       "left": {
+        "kind": "ident",
+        "name": "item"
+       },
+       "right": {
+        "kind": "str",
+        "value": "b"
+       }
+      }
+     },
+     "branches": 1
+    },
+    "co": {
+     "kind": "continue",
+     "inputs": {}
+    },
+    "l2": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "ident",
+       "name": "item"
+      }
+     },
+     "function": "log"
+    },
+    "v": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "call",
+       "name": "plus",
+       "args": [
+        {
+         "kind": "number",
+         "value": 2
+        },
+        {
+         "kind": "number",
+         "value": 3
+        }
+       ]
+      }
+     },
+     "function": "log"
+    },
+    "end": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "done"
+      }
+     },
+     "function": "log"
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "r",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "r",
+     "from_port": "exec_out",
+     "to": "f",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "f",
+     "from_port": "exec_out",
+     "to": "v",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "v",
+     "from_port": "exec_out",
+     "to": "end",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "r",
+     "from_port": "body",
+     "to": "if",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "if",
+     "from_port": "then0",
+     "to": "br",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "if",
+     "from_port": "exec_out",
+     "to": "l",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "f",
+     "from_port": "body",
+     "to": "if2",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "if2",
+     "from_port": "then0",
+     "to": "co",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "if2",
+     "from_port": "exec_out",
+     "to": "l2",
+     "to_port": "exec_in"
+    }
+   ]
+  },
+  "functions": {
+   "plus": {
+    "id": "plus",
+    "name": "plus",
+    "params": [
+     "a",
+     "b"
+    ],
+    "graph": {
+     "nodes": {
+      "n": {
+       "kind": "function_entry",
+       "inputs": {}
+      },
+      "r": {
+       "kind": "return",
+       "inputs": {
+        "value": {
+         "kind": "binary",
+         "op": "add",
+         "left": {
+          "kind": "ident",
+          "name": "a"
+         },
+         "right": {
+          "kind": "ident",
+          "name": "b"
+         }
+        }
+       }
+      }
+     },
+     "links": [
+      {
+       "from": "n",
+       "from_port": "exec_out",
+       "to": "r",
+       "to_port": "exec_in"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "wait_in_function": {
+  "schema_version": 2,
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "function": "on_kill"
+    },
+    "c": {
+     "kind": "call",
+     "inputs": {},
+     "function": "slow",
+     "call_kind": "function"
+    },
+    "l": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "end"
+      }
+     },
+     "function": "log"
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "c",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "c",
+     "from_port": "exec_out",
+     "to": "l",
+     "to_port": "exec_in"
+    }
+   ]
+  },
+  "functions": {
+   "slow": {
+    "id": "slow",
+    "name": "slow",
+    "params": [],
+    "graph": {
+     "nodes": {
+      "n": {
+       "kind": "function_entry",
+       "inputs": {}
+      },
+      "a": {
+       "kind": "call",
+       "inputs": {
+        "arg0": {
+         "kind": "str",
+         "value": "in"
+        }
+       },
+       "function": "log"
+      },
+      "w": {
+       "kind": "wait",
+       "inputs": {
+        "seconds": {
+         "kind": "number",
+         "value": 1
+        }
+       }
+      },
+      "b": {
+       "kind": "call",
+       "inputs": {
+        "arg0": {
+         "kind": "str",
+         "value": "out"
+        }
+       },
+       "function": "log"
+      },
+      "r": {
+       "kind": "return",
+       "inputs": {
+        "value": {
+         "kind": "number",
+         "value": 1
+        }
+       }
+      }
+     },
+     "links": [
+      {
+       "from": "n",
+       "from_port": "exec_out",
+       "to": "a",
+       "to_port": "exec_in"
+      },
+      {
+       "from": "a",
+       "from_port": "exec_out",
+       "to": "w",
+       "to_port": "exec_in"
+      },
+      {
+       "from": "w",
+       "from_port": "exec_out",
+       "to": "b",
+       "to_port": "exec_in"
+      },
+      {
+       "from": "b",
+       "from_port": "exec_out",
+       "to": "r",
+       "to_port": "exec_in"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "wait_in_value": {
+  "schema_version": 2,
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "function": "on_kill"
+    },
+    "l": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "call",
+       "name": "slow",
+       "args": []
+      }
+     },
+     "function": "log"
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "l",
+     "to_port": "exec_in"
+    }
+   ]
+  },
+  "functions": {
+   "slow": {
+    "id": "slow",
+    "name": "slow",
+    "params": [],
+    "graph": {
+     "nodes": {
+      "n": {
+       "kind": "function_entry",
+       "inputs": {}
+      },
+      "a": {
+       "kind": "call",
+       "inputs": {
+        "arg0": {
+         "kind": "str",
+         "value": "in"
+        }
+       },
+       "function": "log"
+      },
+      "w": {
+       "kind": "wait",
+       "inputs": {
+        "seconds": {
+         "kind": "number",
+         "value": 1
+        }
+       }
+      },
+      "b": {
+       "kind": "call",
+       "inputs": {
+        "arg0": {
+         "kind": "str",
+         "value": "out"
+        }
+       },
+       "function": "log"
+      },
+      "r": {
+       "kind": "return",
+       "inputs": {
+        "value": {
+         "kind": "number",
+         "value": 1
+        }
+       }
+      }
+     },
+     "links": [
+      {
+       "from": "n",
+       "from_port": "exec_out",
+       "to": "a",
+       "to_port": "exec_in"
+      },
+      {
+       "from": "a",
+       "from_port": "exec_out",
+       "to": "w",
+       "to_port": "exec_in"
+      },
+      {
+       "from": "w",
+       "from_port": "exec_out",
+       "to": "b",
+       "to_port": "exec_in"
+      },
+      {
+       "from": "b",
+       "from_port": "exec_out",
+       "to": "r",
+       "to_port": "exec_in"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "endless": {
+  "schema_version": 2,
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "function": "on_kill"
+    },
+    "w": {
+     "kind": "while",
+     "inputs": {
+      "cond": {
+       "kind": "bool",
+       "value": true
+      }
+     }
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "w",
+     "to_port": "exec_in"
+    }
+   ]
+  },
+  "functions": {}
+ },
+ "self_trigger": {
+  "schema_version": 2,
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "function": "on_death"
+    },
+    "k": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "ident",
+       "name": "target"
+      }
+     },
+     "function": "kill"
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "k",
+     "to_port": "exec_in"
+    }
+   ]
+  },
+  "functions": {}
+ },
+ "every": {
+  "schema_version": 2,
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "inputs": {
+      "arg0": {
+       "kind": "number",
+       "value": 1
+      }
+     },
+     "function": "every"
+    },
+    "c": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "n"
+      },
+      "arg1": {
+       "kind": "number",
+       "value": 1
+      }
+     },
+     "function": "change_var"
+    },
+    "l": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "binary",
+       "op": "add",
+       "left": {
+        "kind": "str",
+        "value": "tick "
+       },
+       "right": {
+        "kind": "call",
+        "name": "get_var",
+        "args": [
+         {
+          "kind": "str",
+          "value": "n"
+         },
+         {
+          "kind": "number",
+          "value": 0
+         }
+        ]
+       }
+      }
+     },
+     "function": "log"
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "c",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "c",
+     "from_port": "exec_out",
+     "to": "l",
+     "to_port": "exec_in"
+    }
+   ]
+  },
+  "functions": {}
+ },
+ "variables": {
+  "schema_version": 2,
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "count"
+      }
+     },
+     "function": "signal"
+    },
+    "c": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "n"
+      },
+      "arg1": {
+       "kind": "number",
+       "value": 1
+      }
+     },
+     "function": "change_var"
+    },
+    "l": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "binary",
+       "op": "add",
+       "left": {
+        "kind": "str",
+        "value": "tick "
+       },
+       "right": {
+        "kind": "call",
+        "name": "get_var",
+        "args": [
+         {
+          "kind": "str",
+          "value": "n"
+         },
+         {
+          "kind": "number",
+          "value": 0
+         }
+        ]
+       }
+      }
+     },
+     "function": "log"
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "c",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "c",
+     "from_port": "exec_out",
+     "to": "l",
+     "to_port": "exec_in"
+    }
+   ]
+  },
+  "functions": {}
+ },
+ "started": {
+  "schema_version": 2,
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "inputs": {},
+     "function": "rules_started"
+    },
+    "l": {
+     "kind": "call",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "started"
+      }
+     },
+     "function": "log"
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "l",
+     "to_port": "exec_in"
+    }
+   ]
+  },
+  "functions": {}
+ }
+}
