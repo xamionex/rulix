@@ -70,7 +70,7 @@
             <Output TaskParameter="Lines" ItemName="_GameLocationLines"/>
         </ReadLinesFromFile>
         <PropertyGroup>
-            <GamePath Condition="'@(_GameLocationLines)' != ''">$([System.Text.RegularExpressions.Regex]::Match(%(_GameLocationLines.Identity), `^\s*(.+?)\s*$`).Groups[1].Value)</GamePath>
+            <GamePath Condition="'$(GamePath)' == '' And '@(_GameLocationLines)' != ''">$([System.Text.RegularExpressions.Regex]::Match(%(_GameLocationLines.Identity), `^\s*(.+?)\s*$`).Groups[1].Value)</GamePath>
         </PropertyGroup>
         <Warning Condition="'$(GamePath)' == ''" Text="Skipping game folder copy: .gamelocation file not found or empty"/>
         <Exec Condition="'$(OS)' == 'Windows_NT' And '$(GamePath)' != ''" Command='
