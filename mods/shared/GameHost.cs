@@ -17,6 +17,9 @@ namespace Rulix
         public readonly Engine Engine;
         public readonly Characters Characters;
         public readonly LiveLink Link;
+        private readonly Progress _progress;
+        private readonly SaveBackup _backup;
+        private bool _savedCopy;
 
         private readonly Action<string> _log;
         private readonly Harmony _harmony;
@@ -43,13 +46,30 @@ namespace Rulix
             _rulesFile = Path.Combine(folder, "rules.json");
             Engine = new Engine(NodeList.Embedded(Api.Game), this);
             Characters = new Characters(this);
+            _progress = new Progress(Engine);
+            _backup = new SaveBackup(Path.Combine(folder, "backups"), Log);
             GameFunctions.Register(this);
             foreach (var name in Engine.MissingHandlers()) _log("Node without code: " + name);
             foreach (var name in Engine.UnknownHandlers()) _log("Code without node: " + name);
-            Engine.TestValue = output => output == "target" || output == "attacker" || output == "killer" ? Characters.Handle(Characters.NearestEnemy(Api.Player)) : 0.0;
+            Engine.TestValue = TestValue;
             if (File.Exists(_rulesFile)) LoadRules(File.ReadAllText(_rulesFile));
             Link = new LiveLink(Path.Combine(folder, "link.json"), log);
             Link.Start();
+        }
+
+        /// <summary>What the Test button uses for the outputs of a starter.</summary>
+        private Val TestValue(string output)
+        {
+            switch (output)
+            {
+                case "target":
+                case "attacker":
+                case "killer": return Characters.Handle(Characters.NearestEnemy(Api.Player));
+                case "item": return Items.Bag().Keys.FirstOrDefault() ?? "";
+                case "amount": return 1.0;
+                case "level": return Items.Level;
+                default: return 0.0;
+            }
         }
 
         public void Log(string message)
@@ -100,6 +120,8 @@ namespace Rulix
                 _inWorld = true;
                 Engine.NewSession();
                 Characters.Reset();
+                _progress.Reset();
+                _savedCopy = false;
             }
             var paused = Api.PauseReason() ?? _online?.PauseReason;
             if (paused != _paused)
@@ -110,7 +132,14 @@ namespace Rulix
                 if (paused != null && !expected && SwitchedOn && Engine.Rules.Any(r => r.Enabled)) Show(paused, 5);
             }
             Engine.Enabled = SwitchedOn && _paused == null;
+            if (Engine.Enabled && !_savedCopy && Engine.Rules.Any(r => r.Enabled))
+            {
+                _savedCopy = true;
+                _backup.Make(Items.SaveFile());
+            }
             Characters.Update();
+            if (Engine.Enabled) _progress.Update(seconds);
+            else _progress.Reset();
             Engine.Update(seconds);
         }
 
@@ -195,6 +224,11 @@ namespace Rulix
             switch (ev)
             {
                 case "signal": return settings[0].AsString() == context.Values["name"].AsString();
+                case "on_item":
+                    {
+                        var wanted = settings[0].AsString();
+                        return wanted == "anything" || wanted == context.Values["item"].AsString();
+                    }
                 case "key_pressed": return _keys.Pressed(settings[0].AsString());
                 case "hp_below":
                     {

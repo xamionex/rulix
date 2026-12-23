@@ -3,7 +3,7 @@
 Make your own rules for Salt and Sanctuary and Salt and Sacrifice by connecting nodes, and change them while you play.
 For example: On Kill, wait 2 seconds, spawn another monster.
 
-This is an early version. The list of nodes is still short.
+This is an early version. More nodes are coming.
 
 ## How it works
 
@@ -13,7 +13,8 @@ This is an early version. The list of nodes is still short.
 - Rules are saved in `BepInEx/config/Rulix/rules.json` and also work without the app.
 - F8 switches all rules off and on. You can change the key in the config of the mod.
 
-Rules can change your character for real, so make a backup of your saves first.
+Rules can change your character for real.
+Before they start, the mod copies the save of that character to `BepInEx/config/Rulix/backups` and keeps the newest 10 copies of each slot.
 
 ## Playing online
 

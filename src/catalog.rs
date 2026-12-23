@@ -135,10 +135,11 @@ pub fn use_game(game: Game) {
         Game::Sas2 => sas2,
     });
     // The lists of the last game are wrong now. The running game sends its own when it connects.
-    for ty in ["monster", "sound", "buff"] {
+    for ty in ["monster", "sound", "buff", "item"] {
         set_choices(ty, Vec::new());
     }
     set_who(&[]);
+    set_any_item(&[]);
     set_choices("key", keys());
 }
 
@@ -150,6 +151,15 @@ pub fn set_who(monsters: &[Choice]) {
         label: label.to_string(),
     });
     set_choices("who", groups.into_iter().chain(monsters.iter().cloned()).collect());
+}
+
+/// Settings that take one item or all of them.
+pub fn set_any_item(items: &[Choice]) {
+    let anything = Choice {
+        value: text_literal("anything"),
+        label: "Anything".to_string(),
+    };
+    set_choices("any_item", std::iter::once(anything).chain(items.iter().cloned()).collect());
 }
 
 /// Picker values are script text, so names are quoted.

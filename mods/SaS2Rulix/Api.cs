@@ -54,6 +54,12 @@ namespace Rulix
         public static float MaxHp(Character c) { return c.stats.GetMaxHP(); }
         public static string MonsterName(Character c) { return c.monsterIdx >= 0 ? MonsterCatalog.monsterDef[c.monsterIdx].name : ""; }
 
+        public static string MonsterTitle(Character c)
+        {
+            var titles = c.monsterIdx >= 0 ? MonsterCatalog.monsterDef[c.monsterIdx].title : null;
+            return titles == null || string.IsNullOrEmpty(titles[Game1.language]) ? MonsterName(c) : titles[Game1.language];
+        }
+
         public static bool MonsterExists(string name)
         {
             return MonsterCatalog.indexLookup.TryGetValue(name, out var idx) && MonsterCatalog.monsterDef[idx].type == MonsterType;
@@ -121,6 +127,7 @@ namespace Rulix
                 .Select(m => Pair(m.name, m.title != null && !string.IsNullOrEmpty(m.title[0]) ? m.title[0] : m.name)).ToArray();
             yield return new KeyValuePair<string, KeyValuePair<string, string>[]>("monster", monsters);
             yield return new KeyValuePair<string, KeyValuePair<string, string>[]>("sound", SoundNames().Distinct().OrderBy(n => n).Select(n => Pair(n, n)).ToArray());
+            yield return new KeyValuePair<string, KeyValuePair<string, string>[]>("item", Items.AllNames().Distinct().Select(n => Pair(n, Items.Title(n))).OrderBy(p => p.Value).ToArray());
             yield return new KeyValuePair<string, KeyValuePair<string, string>[]>("buff", BuffNames.Of(typeof(CharBuffs), "BUFF_", "DEBUFF_"));
         }
 

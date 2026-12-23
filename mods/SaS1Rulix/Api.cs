@@ -57,6 +57,13 @@ namespace Rulix
             return c.monsterIdx >= 0 && c.monsterIdx < MonsterCatalog.catalog.Length ? MonsterCatalog.catalog[c.monsterIdx].name : "";
         }
 
+        public static string MonsterTitle(Character c)
+        {
+            if (c.monsterIdx < 0 || c.monsterIdx >= MonsterCatalog.catalog.Length) return "";
+            var titles = MonsterCatalog.catalog[c.monsterIdx].title;
+            return titles == null || string.IsNullOrEmpty(titles[Game1.language]) ? MonsterName(c) : titles[Game1.language];
+        }
+
         // GetIdxFromString answers 0 for unknown names, so the name is compared here.
         public static bool MonsterExists(string name) { return MonsterCatalog.catalog.Any(m => m != null && m.name == name); }
 
@@ -120,6 +127,7 @@ namespace Rulix
             var sounds = (cues ?? new object[0]).Cast<object>().Where(c => c != null).Select(c => Traverse.Create(c).Field("name").GetValue<string>())
                 .Where(n => !string.IsNullOrEmpty(n)).OrderBy(n => n).Select(n => Pair(n, n)).ToArray();
             yield return new KeyValuePair<string, KeyValuePair<string, string>[]>("sound", sounds);
+            yield return new KeyValuePair<string, KeyValuePair<string, string>[]>("item", Items.AllNames().Distinct().Select(n => Pair(n, Items.Title(n))).OrderBy(p => p.Value).ToArray());
             yield return new KeyValuePair<string, KeyValuePair<string, string>[]>("buff", BuffNames.Of(typeof(CharBuffs), "CHAR_BUFF_", "CHAR_DEBUFF_"));
         }
 

@@ -7,6 +7,7 @@ namespace Rulix
     internal static class GameFunctions
     {
         private const double MaxSpeed = 10000;
+        private const float MostItems = 999;
 
         public static void Register(GameHost host)
         {
@@ -84,12 +85,45 @@ namespace Rulix
                 return c != null && Characters.Fits(c, a[1].AsString());
             });
             Get("char_name", c => Api.MonsterName(c));
+            Get("char_title", c => Api.MonsterTitle(c));
             Get("char_x", c => c.loc.X);
             Get("char_y", c => c.loc.Y);
             Get("char_hp", c => c.hp);
             Get("char_max_hp", c => Api.MaxHp(c));
             // Both games use 1 for right and 0 for left.
             Get("char_facing", c => c.face == 1 ? 1.0 : -1.0);
+
+            string Item(Val name)
+            {
+                var item = name.AsString();
+                return Items.Exists(item) ? item : throw new RuleException("there is no item called '" + item + "'");
+            }
+
+            engine.Handle("give_item", (a, e) =>
+            {
+                Items.Give(Item(a[0]), Count(a[1]));
+                return null;
+            });
+            engine.Handle("take_item", (a, e) =>
+            {
+                Items.Take(Item(a[0]), Count(a[1]));
+                return null;
+            });
+            engine.Handle("item_count", (a, e) => Items.Bag().TryGetValue(Item(a[0]), out int count) ? count : 0);
+            engine.Handle("item_title", (a, e) => Items.Title(Item(a[0])));
+            engine.Handle("give_salt", (a, e) =>
+            {
+                Items.ChangeSalt(Finite(a[0]));
+                return null;
+            });
+            engine.Handle("salt", (a, e) => Items.Salt);
+            engine.Handle("give_money", (a, e) =>
+            {
+                Items.ChangeMoney(Finite(a[0]));
+                return null;
+            });
+            engine.Handle("money", (a, e) => Items.Money);
+            engine.Handle("level", (a, e) => Items.Level);
 
             engine.Handle("message", (a, e) =>
             {
@@ -107,6 +141,8 @@ namespace Rulix
                 return null;
             });
         }
+
+        private static int Count(Val value) { return (int)Math.Max(0f, Math.Min(MostItems, Finite(value))); }
 
         private static float Finite(Val value)
         {

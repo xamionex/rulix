@@ -1,5 +1,5 @@
 {
-  "categories": ["Spawning", "Characters", "Screen", "Random", "Variables", "Math", "Lists and Text"],
+  "categories": ["Spawning", "Characters", "Items and Progress", "Screen", "Random", "Variables", "Math", "Lists and Text"],
   "events": [
     {"name": "rules_started", "title": "On Start", "category": "Starters", "params": [], "outputs": [], "doc": "Starts when you enter the world, and again when you change this rule."},
     {"name": "every", "title": "Every ... Seconds", "category": "Starters", "params": [{"name": "seconds", "type": "number", "default": "5"}], "outputs": [], "doc": "Starts again and again, with this many seconds in between."},
@@ -13,7 +13,11 @@
     {"name": "on_hurt", "title": "On Damage Taken", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"player\""}], "outputs": ["target", "attacker", "amount", "x", "y"], "doc": "Starts when someone loses health. The attacker is -1 if there is none."},
     {"name": "on_heal", "title": "On Heal", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"player\""}], "outputs": ["target", "amount"], "doc": "Starts when someone gains health."},
     {"name": "hp_below", "title": "On Low Health", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"player\""}, {"name": "percent", "type": "number", "default": "25"}], "outputs": ["target", "percent"], "doc": "Starts when someone's health drops below this percentage."},
-    {"name": "on_spawn", "title": "On Spawn", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"enemy\""}], "outputs": ["target", "x", "y"], "doc": "Starts when something appears in the world, also while an area loads."}
+    {"name": "on_spawn", "title": "On Spawn", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"enemy\""}], "outputs": ["target", "x", "y"], "doc": "Starts when something appears in the world, also while an area loads."},
+    {"name": "on_item", "title": "On Item Gained", "category": "Starters", "params": [{"name": "item", "type": "any_item", "default": "\"anything\""}], "outputs": ["item", "amount"], "doc": "Starts when an item lands in your bag."},
+    {"name": "on_salt", "title": "On Salt Gained", "category": "Starters", "params": [], "outputs": ["amount"], "doc": "Starts when you gain salt."},
+    {"name": "on_money", "title": "On Money Gained", "category": "Starters", "params": [], "outputs": ["amount"], "doc": "Starts when you gain gold or silver."},
+    {"name": "on_level_up", "title": "On Level Up", "category": "Starters", "params": [], "outputs": ["level"], "doc": "Starts when your level goes up."}
   ],
   "functions": [
     {"name": "spawn_monster", "title": "Spawn Monster", "category": "Spawning", "params": [{"name": "monster", "type": "monster", "default": "\"\""}, {"name": "x", "type": "number", "default": "char_x(player())"}, {"name": "y", "type": "number", "default": "char_y(player())"}], "returns": false, "doc": "Spawn a monster at this place. Last Spawned gives you the new monster.", "simple": true},
@@ -31,11 +35,21 @@
     {"name": "is_alive", "title": "Is Alive", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "True while this character exists and is not dying.", "simple": true},
     {"name": "char_is", "title": "Is A ...", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}, {"name": "who", "type": "who", "default": "\"boss\""}], "returns": true, "doc": "True when the character fits, for example a boss or a certain monster.", "simple": true},
     {"name": "char_name", "title": "Monster Name", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "The internal name of the monster, as used by Spawn Monster.", "simple": true},
+    {"name": "char_title", "title": "Character Title", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "The name of a character as the game shows it.", "simple": false},
     {"name": "char_x", "title": "X Position", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "How far right the character is. One tile is 64.", "simple": true},
     {"name": "char_y", "title": "Y Position", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "How far down the character is. One tile is 64.", "simple": true},
     {"name": "char_hp", "title": "Health", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "The current health.", "simple": true},
     {"name": "char_max_hp", "title": "Max Health", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "The highest health the character can have.", "simple": true},
     {"name": "char_facing", "title": "Facing", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "1 when the character looks right, -1 when it looks left.", "simple": true},
+    {"name": "give_item", "title": "Give Item", "category": "Items and Progress", "params": [{"name": "item", "type": "item", "default": "\"\""}, {"name": "count", "type": "number", "default": "1"}], "returns": false, "doc": "Put an item in your bag. What doesn't fit is left out.", "simple": true},
+    {"name": "take_item", "title": "Take Item", "category": "Items and Progress", "params": [{"name": "item", "type": "item", "default": "\"\""}, {"name": "count", "type": "number", "default": "1"}], "returns": false, "doc": "Take an item from your bag. Things you wear or hold stay.", "simple": true},
+    {"name": "item_count", "title": "Item Count", "category": "Items and Progress", "params": [{"name": "item", "type": "item", "default": "\"\""}], "returns": true, "doc": "How many of this item you have.", "simple": true},
+    {"name": "item_title", "title": "Item Title", "category": "Items and Progress", "params": [{"name": "item", "type": "item", "default": "item"}], "returns": true, "doc": "The name of an item as the game shows it.", "simple": false},
+    {"name": "give_salt", "title": "Give Salt", "category": "Items and Progress", "params": [{"name": "amount", "type": "number", "default": "100"}], "returns": false, "doc": "Give yourself salt. A negative number takes salt away.", "simple": true},
+    {"name": "salt", "title": "Salt", "category": "Items and Progress", "params": [], "returns": true, "doc": "How much salt you have.", "simple": true},
+    {"name": "give_money", "title": "Give Money", "category": "Items and Progress", "params": [{"name": "amount", "type": "number", "default": "100"}], "returns": false, "doc": "Give yourself gold in Sanctuary or silver in Sacrifice. A negative number takes it away.", "simple": true},
+    {"name": "money", "title": "Money", "category": "Items and Progress", "params": [], "returns": true, "doc": "How much gold or silver you have.", "simple": true},
+    {"name": "level", "title": "Level", "category": "Items and Progress", "params": [], "returns": true, "doc": "Your level.", "simple": true},
     {"name": "message", "title": "Show Message", "category": "Screen", "params": [{"name": "text", "type": "text", "default": "\"Hello\""}, {"name": "seconds", "type": "number", "default": "3"}], "returns": false, "doc": "Show a text at the top of the screen.", "simple": true},
     {"name": "play_sound", "title": "Play Sound", "category": "Screen", "params": [{"name": "sound", "type": "sound", "default": "\"\""}], "returns": false, "doc": "Play a sound of the game.", "simple": true},
     {"name": "log", "title": "Log", "category": "Screen", "params": [{"name": "value", "type": "text", "default": "\"\""}], "returns": false, "doc": "Write a value to the log in the app, to find mistakes.", "simple": true},
