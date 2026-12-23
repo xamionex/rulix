@@ -1,0 +1,39 @@
+# Rulix
+
+Make your own rules for Salt and Sanctuary and Salt and Sacrifice by connecting nodes, and change them while you play.
+For example: On Kill, wait 2 seconds, spawn another monster.
+
+This is an early version. The list of nodes is still short.
+
+## How it works
+
+- The Rulix app is where you make rules. It finds your games by itself.
+- A small BepInEx mod in each game (SaS1Rulix or SaS2Rulix) runs the rules. Changes in the app reach the running game right away.
+- Nodes light up when they run, and mistakes are marked on the node that has them.
+- Rules are saved in `BepInEx/config/Rulix/rules.json` and also work without the app.
+- F8 switches all rules off and on. You can change the key in the config of the mod.
+
+Rules can change your character for real, so make a backup of your saves first.
+
+## Playing online
+
+Rules only run when everyone has Rulix with the same rules. Otherwise they pause and the app says why.
+The game of the host runs them for everyone. In Salt and Sanctuary this needs SaSTogether.
+Rules are off during invasions and in the Colosseum.
+
+## Building
+
+App: `cargo build --release`, or `./local_build.sh build` to use the checkouts of sas-parser, sas-ui and xnb-rs next to this folder.
+
+Mods, in `mods/SaS1Rulix` or `mods/SaS2Rulix`:
+
+1. Put the game and BepInEx dlls in `lib`.
+2. Write the path of your game folder in `.gamelocation` to copy the mod there after every build.
+3. Run `dotnet build -c Release`.
+
+Tests: `./local_build.sh test` for the app and `dotnet run --project mods/tests` for the part of the mods that runs the rules.
+
+## Adding a node
+
+Describe it in `nodes.json`, which the app and both mods share, and add its code in `mods/shared` or `mods/core`.
+The mod writes a line in the BepInEx log when a node has no code.

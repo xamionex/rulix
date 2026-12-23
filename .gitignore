@@ -1,0 +1,13 @@
+/target
+/out
+.idea
+.vs
+.vscode
+*.user
+bin/
+obj/
+.gamelocation
+/mods/*/lib/
+/mods/SaS1Rulix/SaS1Rulix/
+/mods/SaS2Rulix/SaS2Rulix/
+/mods/*/*.zip
