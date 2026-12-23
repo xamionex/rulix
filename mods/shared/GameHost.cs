@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using HarmonyLib;
+
+namespace Rulix
+{
+    /// <summary>Connects the engine with the running game. The parts that differ between the games are in Api.</summary>
+    internal sealed class GameHost : IRuleHost
+    {
+        private const double ReportSeconds = 0.1;
+        private const int MaxMessages = 6;
+
+        public static GameHost Instance;
+
+        public readonly Engine Engine;
+        public readonly Characters Characters;
+        public readonly LiveLink Link;
+
+        private readonly Action<string> _log;
+        private readonly Harmony _harmony;
+        private Online _online;
+        private double _nextOnline;
+        private readonly string _rulesFile;
+        private readonly List<KeyValuePair<string, double>> _messages = new List<KeyValuePair<string, double>>();
+        private bool _inWorld;
+        private bool _wantsChoices;
+        private bool _panicHeld;
+        private string _paused;
+        private string _sentState;
+        private DateTime _nextReport;
+
+        public bool SwitchedOn = true;
+        public string PanicKey = "F8";
+
+        public GameHost(string folder, Harmony harmony, Action<string> log)
+        {
+            Instance = this;
+            _log = log;
+            _harmony = harmony;
+            Directory.CreateDirectory(folder);
+            _rulesFile = Path.Combine(folder, "rules.json");
+            Engine = new Engine(NodeList.Embedded(Api.Game), this);
+            Characters = new Characters(this);
+            GameFunctions.Register(this);
+            foreach (var name in Engine.MissingHandlers()) _log("Node without code: " + name);
+            foreach (var name in Engine.UnknownHandlers()) _log("Code without node: " + name);
+            Engine.TestValue = output => output == "target" || output == "attacker" || output == "killer" ? Characters.Handle(Characters.NearestEnemy(Api.Player)) : 0.0;
+            if (File.Exists(_rulesFile)) LoadRules(File.ReadAllText(_rulesFile));
+            Link = new LiveLink(Path.Combine(folder, "link.json"), log);
+            Link.Start();
+        }
+
+        public void Log(string message)
+        {
+            _log(message);
+            Link?.Send(JsonWriter.Obj("type", "log", "text", message));
+        }
+
+        private void LoadRules(string json)
+        {
+            try
+            {
+                Engine.Load(json);
+            }
+            catch (Exception e) when (e is FormatException || e is InvalidCastException)
+            {
+                Log("The rules can't be read: " + e.Message);
+            }
+        }
+
+        /// <summary>Called on every frame, also in menus.</summary>
+        public void Frame()
+        {
+            for (var message = Link.Receive(); message != null; message = Link.Receive()) OnMessage(message);
+            if (_inWorld && !Api.InWorld) LeaveWorld();
+            UpdatePanicKey();
+            UpdateOnline();
+            if (_wantsChoices && Api.Ready)
+            {
+                _wantsChoices = false;
+                foreach (var pair in Api.Choices())
+                    Link.Send(JsonWriter.Obj("type", "choices", "of", pair.Key, "choices",
+                        pair.Value.Select(c => new[] { c.Key, c.Value }).ToArray()));
+            }
+            if (DateTime.UtcNow < _nextReport) return;
+            _nextReport = DateTime.UtcNow.AddSeconds(ReportSeconds);
+            var report = Engine.TakeReport();
+            if (report != null) Link.Send(report);
+            SendState(false);
+        }
+
+        /// <summary>Called after the characters of the world moved.</summary>
+        public void WorldFrame(double seconds)
+        {
+            if (!Api.InWorld) return;
+            if (!_inWorld)
+            {
+                _inWorld = true;
+                Engine.NewSession();
+                Characters.Reset();
+            }
+            var paused = Api.PauseReason() ?? _online?.PauseReason;
+            if (paused != _paused)
+            {
+                _paused = paused;
+                if (paused != null) Engine.StopAll();
+                bool expected = _online != null && _online.HostRuns;
+                if (paused != null && !expected && SwitchedOn && Engine.Rules.Any(r => r.Enabled)) Show(paused, 5);
+            }
+            Engine.Enabled = SwitchedOn && _paused == null;
+            Characters.Update();
+            Engine.Update(seconds);
+        }
+
+        private void LeaveWorld()
+        {
+            _inWorld = false;
+            Engine.NewSession();
+            _messages.Clear();
+        }
+
+        /// <summary>Compares the rules with the other players a few times a second.</summary>
+        private void UpdateOnline()
+        {
+            // The first frame comes after every mod is loaded.
+            if (_online == null) _online = new Online(Api.FindSession(_harmony, _log), PluginInfo.PluginVersion);
+            if (RealTime < _nextOnline) return;
+            _nextOnline = RealTime + 0.2;
+            _online.Update(RealTime, Engine.Fingerprint, Engine.Rules.Any(r => r.Enabled), SwitchedOn);
+        }
+
+        private void UpdatePanicKey()
+        {
+            bool held = Api.KeyDown(PanicKey);
+            if (held && !_panicHeld) Switch(!SwitchedOn);
+            _panicHeld = held;
+        }
+
+        private void Switch(bool on)
+        {
+            SwitchedOn = on;
+            if (!on) Engine.StopAll();
+            Show(on ? "Rules are on" : "Rules are off", 2);
+        }
+
+        private void OnMessage(Dictionary<string, object> message)
+        {
+            switch (MiniJson.Str(MiniJson.Field(message, "type")))
+            {
+                case "hello":
+                    _wantsChoices = true;
+                    SendState(true);
+                    break;
+                case "rules": LoadRules(JsonWriter.Write(message)); break;
+                case "switch": Switch(MiniJson.Bool(MiniJson.Field(message, "on"))); break;
+                case "test":
+                    if (_inWorld) Engine.Test(MiniJson.Str(MiniJson.Field(message, "rule")), MiniJson.Str(MiniJson.Field(message, "node")));
+                    break;
+            }
+        }
+
+        private void SendState(bool always)
+        {
+            var state = JsonWriter.Obj("type", "state", "game", Api.Game, "version", PluginInfo.PluginVersion,
+                "in_world", _inWorld, "on", SwitchedOn, "paused", _paused ?? "",
+                "stopped", Engine.Rules.Where(r => r.StoppedBecause != null).ToDictionary(r => r.Id, r => (object)r.StoppedBecause));
+            var text = JsonWriter.Write(state);
+            if (!always && text == _sentState) return;
+            _sentState = text;
+            Link.Send(state);
+        }
+
+        public void Show(string text, double seconds)
+        {
+            // The game fonts only have these characters for sure.
+            text = new string(text.Take(200).Select(c => c >= ' ' && c <= '~' ? c : '?').ToArray());
+            if (text.Length == 0) return;
+            _messages.RemoveAll(m => m.Key == text);
+            if (_messages.Count >= MaxMessages) _messages.RemoveAt(0);
+            _messages.Add(new KeyValuePair<string, double>(text, RealTime + Math.Max(0.1, Math.Min(60.0, seconds))));
+        }
+
+        private static double RealTime { get { return System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency; } }
+
+        public void Draw()
+        {
+            _messages.RemoveAll(m => m.Value <= RealTime);
+            if (_messages.Count > 0) Api.DrawLines(_messages.Select(m => m.Key).ToArray());
+        }
+
+        public bool Matches(string ev, Val[] settings, EventContext context)
+        {
+            switch (ev)
+            {
+                case "signal": return settings[0].AsString() == context.Values["name"].AsString();
+                case "key_pressed": return _keys.Pressed(settings[0].AsString());
+                case "hp_below":
+                    {
+                        // The values of the crossing are only known here, because every node has its own limit.
+                        double limit = settings[1].AsNumber();
+                        return context.Values["percent"].AsNumber() < limit && context.Values["before"].AsNumber() >= limit && Fits(context, settings[0]);
+                    }
+                case "on_kill":
+                case "on_death":
+                case "on_deal_damage":
+                case "on_hurt":
+                case "on_heal":
+                case "on_spawn": return Fits(context, settings[0]);
+                default: return true;
+            }
+        }
+
+        private bool Fits(EventContext context, Val who)
+        {
+            var character = Characters.Find(context.Values["target"]);
+            return character != null && Characters.Fits(character, who.AsString());
+        }
+
+        private readonly KeyTracker _keys = new KeyTracker();
+
+        /// <summary>Key events are looked up per node, so only the keys that rules use are read.</summary>
+        private sealed class KeyTracker
+        {
+            public HashSet<string> Before = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public HashSet<string> Now = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            public bool Pressed(string key)
+            {
+                if (!Api.KeyDown(key)) return false;
+                Now.Add(key);
+                return !Before.Contains(key);
+            }
+        }
+
+        public void UpdateKeys()
+        {
+            if (!Engine.Listens("key_pressed")) return;
+            _keys.Before = _keys.Now;
+            _keys.Now = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Engine.Fire("key_pressed");
+        }
+    }
+}

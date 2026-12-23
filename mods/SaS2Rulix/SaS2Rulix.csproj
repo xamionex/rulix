@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <Product>SaS2Rulix</Product>
+        <ProductDescription>Runs the node rules made in Rulix while you play Salt and Sacrifice</ProductDescription>
+    </PropertyGroup>
+    <Import Project="../Rulix.props"/>
+</Project>

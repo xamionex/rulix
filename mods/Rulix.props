@@ -1,0 +1,89 @@
+<!-- Shared by both mods. The build steps are the ones of the BepInEx templates: PluginInfo, plugins folder, zip and the copy to the game in .gamelocation. -->
+<Project>
+    <PropertyGroup>
+        <TargetFramework>net452</TargetFramework>
+        <AssemblyName>amione.$(Product)</AssemblyName>
+        <RootNamespace>$(Product)</RootNamespace>
+        <Version>0.1.0</Version>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <LangVersion>latest</LangVersion>
+        <DebugType>embedded</DebugType>
+        <RestoreAdditionalProjectSources>
+            https://api.nuget.org/v3/index.json;
+            https://nuget.bepinex.dev/v3/index.json;
+            https://nuget.samboy.dev/v3/index.json
+        </RestoreAdditionalProjectSources>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net45" Version="1.0.2" PrivateAssets="all"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Include="$(MSBuildThisFileDirectory)core/*.cs" LinkBase="core"/>
+        <Compile Include="$(MSBuildThisFileDirectory)shared/*.cs" LinkBase="shared"/>
+        <EmbeddedResource Include="$(MSBuildThisFileDirectory)../nodes.json" LogicalName="nodes.json"/>
+        <Reference Include="$(MSBuildProjectDirectory)/lib/*.dll" Private="False"/>
+        <Reference Include="$(MSBuildProjectDirectory)/lib/*.exe" Private="False"/>
+    </ItemGroup>
+
+    <Target Name="PreBuild" BeforeTargets="PreBuildEvent">
+        <ItemGroup>
+            <PluginInfoLines Include="internal static class PluginInfo {"/>
+            <PluginInfoLines Include="    public const string PluginGuid = &quot;$(AssemblyName)&quot;%3B"/>
+            <PluginInfoLines Include="    public const string PluginName = &quot;$(Product)&quot;%3B"/>
+            <PluginInfoLines Include="    public const string PluginVersion = &quot;$(Version)&quot;%3B"/>
+            <PluginInfoLines Include="}"/>
+        </ItemGroup>
+        <WriteLinesToFile File="$(ProjectDir)PluginInfo.cs" Lines="@(PluginInfoLines)" Overwrite="true"/>
+    </Target>
+
+    <Target Name="PostBuild" AfterTargets="PostBuildEvent">
+        <ItemGroup>
+            <BuildFiles Include="$(Outdir)\*"/>
+        </ItemGroup>
+        <Copy SourceFiles="@(BuildFiles)" DestinationFolder="$(ProjectDir)$(Product)\plugins"/>
+    </Target>
+
+    <Target Name="ZipProjectDirectory" AfterTargets="Build">
+        <PropertyGroup>
+            <PackageRoot>$(ProjectDir)obj/package</PackageRoot>
+            <PackagePluginDir>$(PackageRoot)/BepInEx/plugins/$(Product)</PackagePluginDir>
+        </PropertyGroup>
+        <RemoveDir Directories="$(PackageRoot)"/>
+        <MakeDir Directories="$(PackagePluginDir)"/>
+        <Copy SourceFiles="$(ProjectDir)$(Product)/plugins/$(AssemblyName).dll" DestinationFolder="$(PackagePluginDir)"/>
+        <Exec Command="cd &quot;$(PackageRoot)&quot; &amp;&amp; rm -f &quot;$(ProjectDir)$(Product).zip&quot; &amp;&amp; zip -qr &quot;$(ProjectDir)$(Product).zip&quot; BepInEx"
+              Condition="'$(OS)' == 'Unix'"/>
+        <Exec Command="powershell -NoProfile -Command &quot;Remove-Item -Force '$(ProjectDir)$(Product).zip' -ErrorAction SilentlyContinue; Compress-Archive -Path '$(PackageRoot)\BepInEx' -DestinationPath '$(ProjectDir)$(Product).zip' -Force&quot;"
+              Condition="'$(OS)' == 'Windows_NT'"/>
+        <RemoveDir Directories="$(PackageRoot)"/>
+    </Target>
+
+    <!-- Use -p:GamePath=folder to copy to another game folder than the one in .gamelocation. -->
+    <Target Name="PostBuildCopyToGameFolder" AfterTargets="Build" DependsOnTargets="ZipProjectDirectory">
+        <PropertyGroup>
+            <GameLocationFile>$(MSBuildProjectDirectory)/.gamelocation</GameLocationFile>
+            <PluginSource>$(MSBuildProjectDirectory)/$(Product)/plugins/$(AssemblyName).dll</PluginSource>
+        </PropertyGroup>
+        <ReadLinesFromFile File="$(GameLocationFile)" Condition="Exists('$(GameLocationFile)')">
+            <Output TaskParameter="Lines" ItemName="_GameLocationLines"/>
+        </ReadLinesFromFile>
+        <PropertyGroup>
+            <GamePath Condition="'@(_GameLocationLines)' != ''">$([System.Text.RegularExpressions.Regex]::Match(%(_GameLocationLines.Identity), `^\s*(.+?)\s*$`).Groups[1].Value)</GamePath>
+        </PropertyGroup>
+        <Warning Condition="'$(GamePath)' == ''" Text="Skipping game folder copy: .gamelocation file not found or empty"/>
+        <Exec Condition="'$(OS)' == 'Windows_NT' And '$(GamePath)' != ''" Command='
+    setlocal EnableDelayedExpansion &amp;&amp;
+    set "TargetPath=$(GamePath)\BepInEx\plugins\$(Product)" &amp;&amp;
+    if exist "!TargetPath!" rmdir /s /q "!TargetPath!" &amp;&amp;
+    xcopy /s /e /y "$(PluginSource)" "!TargetPath!"
+  '/>
+        <Exec Condition="'$(OS)' != 'Windows_NT' And '$(GamePath)' != ''" Command='
+    TargetPath="$(GamePath)/BepInEx/plugins/$(Product)" &amp;&amp;
+    rm -rf "$TargetPath" &amp;&amp;
+    mkdir -p "$TargetPath" &amp;&amp;
+    cp -r "$(PluginSource)" "$TargetPath"
+  '/>
+    </Target>
+</Project>
