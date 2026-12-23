@@ -3,7 +3,7 @@
 use crate::catalog;
 use crate::config::Config;
 use crate::link::{Link, LinkEvent};
-use crate::rules::{Rule, RuleFile, mod_folder, starter_script};
+use crate::rules::{Example, examples, Rule, RuleFile, mod_folder, starter_script};
 use crate::steam;
 use egui::{Color32, RichText};
 use sas_parser::{Game, detect_game_folder};
@@ -44,6 +44,7 @@ pub struct RulixApp {
     log: VecDeque<String>,
     message: Option<String>,
     save_at: Option<f64>,
+    examples: Vec<Example>,
     confirm_delete: Option<String>,
     theme: Theme,
     theme_open: bool,
@@ -76,6 +77,7 @@ impl RulixApp {
             log: VecDeque::new(),
             message: None,
             save_at: None,
+            examples: examples(),
             confirm_delete: None,
             theme_open: false,
             theme_editor: ThemeEditorState::default(),
@@ -269,6 +271,7 @@ impl RulixApp {
     }
 
     fn rule_list(&mut self, ui: &mut egui::Ui) {
+        let mut added = None;
         ui.horizontal(|ui| {
             ui.heading("Rules");
             if ui.button("New").clicked() {
@@ -276,7 +279,19 @@ impl RulixApp {
                 self.select(Some(id));
                 self.changed(ui.ctx());
             }
+            ui.menu_button("Examples", |ui| {
+                for example in &self.examples {
+                    if ui.button(&example.name).on_hover_text(&example.doc).clicked() {
+                        added = Some(example.clone());
+                    }
+                }
+            });
         });
+        if let Some(example) = added {
+            let id = self.rules.add(&example.name, example.script);
+            self.select(Some(id));
+            self.changed(ui.ctx());
+        }
         let mut changed = false;
         let mut select = None;
         egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {

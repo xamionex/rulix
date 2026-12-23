@@ -17,7 +17,7 @@ namespace Rulix
         public readonly Engine Engine;
         public readonly Characters Characters;
         public readonly LiveLink Link;
-        private readonly Progress _progress;
+        public readonly Progress Progress;
         private readonly SaveBackup _backup;
         private bool _savedCopy;
 
@@ -34,6 +34,7 @@ namespace Rulix
         private string _sentState;
         private DateTime _nextReport;
 
+        public bool InWorld { get { return _inWorld; } }
         public bool SwitchedOn = true;
         public string PanicKey = "F8";
 
@@ -46,7 +47,7 @@ namespace Rulix
             _rulesFile = Path.Combine(folder, "rules.json");
             Engine = new Engine(NodeList.Embedded(Api.Game), this);
             Characters = new Characters(this);
-            _progress = new Progress(Engine);
+            Progress = new Progress(Engine);
             _backup = new SaveBackup(Path.Combine(folder, "backups"), Log);
             GameFunctions.Register(this);
             foreach (var name in Engine.MissingHandlers()) _log("Node without code: " + name);
@@ -120,7 +121,7 @@ namespace Rulix
                 _inWorld = true;
                 Engine.NewSession();
                 Characters.Reset();
-                _progress.Reset();
+                Progress.Reset();
                 _savedCopy = false;
             }
             var paused = Api.PauseReason() ?? _online?.PauseReason;
@@ -138,8 +139,8 @@ namespace Rulix
                 _backup.Make(Items.SaveFile());
             }
             Characters.Update();
-            if (Engine.Enabled) _progress.Update(seconds);
-            else _progress.Reset();
+            if (Engine.Enabled) Progress.Update(seconds);
+            else Progress.Reset();
             Engine.Update(seconds);
         }
 
@@ -236,6 +237,8 @@ namespace Rulix
                         double limit = settings[1].AsNumber();
                         return context.Values["percent"].AsNumber() < limit && context.Values["before"].AsNumber() >= limit && Fits(context, settings[0]);
                     }
+                case "before_damage":
+                case "before_death":
                 case "on_kill":
                 case "on_death":
                 case "on_deal_damage":

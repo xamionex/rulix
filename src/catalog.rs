@@ -214,8 +214,9 @@ mod tests {
                     assert!(parse_expr_text(param.default).is_ok(), "default of {name}.{}", param.name);
                 }
             }
-            for (name, script) in &fixtures {
-                let errors = validate_graph_script(script);
+            let examples = crate::rules::examples().into_iter().map(|e| (e.name, e.script));
+            for (name, script) in fixtures.clone().into_iter().chain(examples) {
+                let errors = validate_graph_script(&script);
                 assert!(errors.is_empty(), "{name}: {errors:?}");
             }
         }

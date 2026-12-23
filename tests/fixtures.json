@@ -838,5 +838,253 @@
    ]
   },
   "functions": {}
+ },
+ "change_damage": {
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "function": "before_damage",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "pos": [
+      40,
+      40
+     ]
+    },
+    "a": {
+     "kind": "call",
+     "function": "change_damage",
+     "inputs": {
+      "arg0": {
+       "kind": "binary",
+       "op": "mul",
+       "left": {
+        "kind": "ident",
+        "name": "amount"
+       },
+       "right": {
+        "kind": "number",
+        "value": 2
+       }
+      }
+     },
+     "pos": [
+      400,
+      40
+     ]
+    },
+    "b": {
+     "kind": "call",
+     "function": "change_damage",
+     "inputs": {
+      "arg0": {
+       "kind": "binary",
+       "op": "add",
+       "left": {
+        "kind": "ident",
+        "name": "amount"
+       },
+       "right": {
+        "kind": "number",
+        "value": 1
+       }
+      }
+     },
+     "pos": [
+      760,
+      40
+     ]
+    },
+    "c": {
+     "kind": "call",
+     "function": "log",
+     "inputs": {
+      "arg0": {
+       "kind": "ident",
+       "name": "amount"
+      }
+     },
+     "pos": [
+      1120,
+      40
+     ]
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "a",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "a",
+     "from_port": "exec_out",
+     "to": "b",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "b",
+     "from_port": "exec_out",
+     "to": "c",
+     "to_port": "exec_in"
+    }
+   ]
+  }
+ },
+ "cancel": {
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "function": "before_death",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "pos": [
+      40,
+      40
+     ]
+    },
+    "a": {
+     "kind": "call",
+     "function": "cancel",
+     "inputs": {},
+     "pos": [
+      400,
+      40
+     ]
+    },
+    "b": {
+     "kind": "call",
+     "function": "log",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "saved"
+      }
+     },
+     "pos": [
+      760,
+      40
+     ]
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "a",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "a",
+     "from_port": "exec_out",
+     "to": "b",
+     "to_port": "exec_in"
+    }
+   ]
+  }
+ },
+ "cancel_late": {
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "function": "before_death",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "pos": [
+      40,
+      40
+     ]
+    },
+    "w": {
+     "kind": "wait",
+     "inputs": {
+      "seconds": {
+       "kind": "number",
+       "value": 0.1
+      }
+     },
+     "pos": [
+      400,
+      40
+     ]
+    },
+    "a": {
+     "kind": "call",
+     "function": "cancel",
+     "inputs": {},
+     "pos": [
+      760,
+      40
+     ]
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "w",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "w",
+     "from_port": "exec_out",
+     "to": "a",
+     "to_port": "exec_in"
+    }
+   ]
+  }
+ },
+ "cancel_wrong": {
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "function": "on_kill",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "pos": [
+      40,
+      40
+     ]
+    },
+    "a": {
+     "kind": "call",
+     "function": "cancel",
+     "inputs": {},
+     "pos": [
+      400,
+      40
+     ]
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "a",
+     "to_port": "exec_in"
+    }
+   ]
+  }
  }
 }

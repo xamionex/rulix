@@ -50,6 +50,8 @@ namespace Rulix
 
         public static bool IsEnemy(Character c) { return c.playerIdx < 0 && c.team == Character.TEAM_BAD_GUYS && c.npcIdx < 0; }
         public static bool IsBoss(Character c) { return c.boss && c.playerIdx < 0; }
+        public static int LastHitBy(Character c) { return c.lastHitBy; }
+        public static bool DiesWithoutHealth(Character c) { return true; }
         public static float MaxHp(Character c) { return c.stats.GetMaxHP(); }
 
         public static string MonsterName(Character c)
@@ -162,5 +164,34 @@ namespace Rulix
 
         [HarmonyPostfix, HarmonyPatch(typeof(Character), "Init", typeof(string), typeof(int), typeof(Vector2), typeof(int), typeof(int), typeof(int))]
         private static void Init(Character __instance) { Plugin.Guard(h => h.Characters.OnInit(__instance)); }
+
+        /// <summary>Damage calls ReduceHealth itself, and the rules must only see that once.</summary>
+        private static bool _inDamage;
+
+        private static float Before(Character c, float amount)
+        {
+            Plugin.Guard(h => amount = h.Characters.BeforeDamage(c, amount));
+            return amount;
+        }
+
+        // Hits come through Damage, which also shows the number.
+        [HarmonyPrefix, HarmonyPatch(typeof(CharUpdate), "Damage", typeof(Vector2), typeof(float), typeof(int))]
+        private static bool BeforeHit(Character ___c, ref float p)
+        {
+            if (p <= 0f) return true;
+            p = Before(___c, p);
+            _inDamage = p > 0f;
+            return _inDamage;
+        }
+
+        [HarmonyFinalizer, HarmonyPatch(typeof(CharUpdate), "Damage", typeof(Vector2), typeof(float), typeof(int))]
+        private static void AfterHit() { _inDamage = false; }
+
+        // Poison, burning and falls only come through here.
+        [HarmonyPrefix, HarmonyPatch(typeof(CharUpdate), "ReduceHealth")]
+        private static void BeforeLoss(Character ___c, ref float p)
+        {
+            if (!_inDamage) p = Before(___c, p);
+        }
     }
 }

@@ -51,6 +51,20 @@ namespace Rulix
         }
 
         public static bool IsBoss(Character c) { return c.IsMageOrBoss() && c.playerIdx < 0; }
+        /// <summary>Mages, some bosses and monsters that can be devoured only get weak without health. The game handles them on its own.</summary>
+        public static bool DiesWithoutHealth(Character c)
+        {
+            var monster = c.monsterIdx >= 0 ? MonsterCatalog.monsterDef[c.monsterIdx].gameMonster : null;
+            return monster == null || !monster.mage && !monster.dieTierBig && !monster.devourable;
+        }
+
+        private static readonly Dictionary<int, KeyValuePair<int, int>> HitBy = new Dictionary<int, KeyValuePair<int, int>>();
+
+        /// <summary>The game only remembers hits by players in lastHitBy, so hits by monsters are kept here, with the lastHitBy of that moment.</summary>
+        public static void NoteHit(Character c, Character attacker) { HitBy[c.ID] = new KeyValuePair<int, int>(attacker == null ? -1 : attacker.ID, c.lastHitBy); }
+        public static void ForgetHits(Character c) { HitBy.Remove(c.ID); }
+        public static int LastHitBy(Character c) { return HitBy.TryGetValue(c.ID, out var hit) && hit.Value == c.lastHitBy ? hit.Key : c.lastHitBy; }
+
         public static float MaxHp(Character c) { return c.stats.GetMaxHP(); }
         public static string MonsterName(Character c) { return c.monsterIdx >= 0 ? MonsterCatalog.monsterDef[c.monsterIdx].name : ""; }
 
@@ -78,13 +92,18 @@ namespace Rulix
         public static void Kill(Character c, Character killer)
         {
             c.lastHitBy = killer == null ? -1 : killer.ID;
+            NoteHit(c, killer);
             c.hp = 0f;
             HitManager.DoDeath(c, killer);
         }
 
         public static void Damage(Character c, float amount, Character attacker)
         {
-            if (attacker != c) c.lastHitBy = attacker == null ? -1 : attacker.ID;
+            if (attacker != c)
+            {
+                c.lastHitBy = attacker == null ? -1 : attacker.ID;
+                NoteHit(c, attacker);
+            }
             HitManager.DealDamage(c, amount);
             if (c.hp <= 0f && c.dyingFrame <= 0f) HitManager.DoDeath(c, attacker);
         }
@@ -170,6 +189,41 @@ namespace Rulix
         private static void Draw() { Plugin.Guard(h => h.Draw()); }
 
         [HarmonyPostfix, HarmonyPatch(typeof(Character), "Init")]
-        private static void Init(Character __instance) { Plugin.Guard(h => h.Characters.OnInit(__instance)); }
+        private static void Init(Character __instance)
+        {
+            Plugin.Guard(h =>
+            {
+                Api.ForgetHits(__instance);
+                h.Characters.OnInit(__instance);
+            });
+        }
+
+        /// <summary>How much the rules changed the last damage, so the number on the screen fits.</summary>
+        private static float _changed = 1f;
+
+        [HarmonyPrefix, HarmonyPatch(typeof(HitManager), "CalculateAndDealDamage")]
+        private static void HitStarts(Character owner, Character targ)
+        {
+            _changed = 1f;
+            Plugin.Guard(h => Api.NoteHit(targ, owner));
+        }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(HitManager), "DealDamage")]
+        private static void BeforeDamage(Character targ, ref float total)
+        {
+            float amount = total;
+            Plugin.Guard(h => amount = h.Characters.BeforeDamage(targ, amount));
+            _changed = total > 0f ? amount / total : 1f;
+            total = amount;
+        }
+
+        [HarmonyPrefix, HarmonyPatch(typeof(HitManager), "ShowDamage")]
+        private static bool ShowDamage(ref float total)
+        {
+            total *= _changed;
+            bool show = _changed > 0f;
+            _changed = 1f;
+            return show;
+        }
     }
 }

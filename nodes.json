@@ -1,5 +1,5 @@
 {
-  "categories": ["Spawning", "Characters", "Items and Progress", "Screen", "Random", "Variables", "Math", "Lists and Text"],
+  "categories": ["Spawning", "Characters", "Change What Happens", "Items and Progress", "Screen", "Random", "Variables", "Math", "Lists and Text"],
   "events": [
     {"name": "rules_started", "title": "On Start", "category": "Starters", "params": [], "outputs": [], "doc": "Starts when you enter the world, and again when you change this rule."},
     {"name": "every", "title": "Every ... Seconds", "category": "Starters", "params": [{"name": "seconds", "type": "number", "default": "5"}], "outputs": [], "doc": "Starts again and again, with this many seconds in between."},
@@ -11,12 +11,14 @@
     {"name": "on_death", "title": "On Death", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"anyone\""}], "outputs": ["target", "killer", "x", "y"], "doc": "Starts when anything dies, no matter how. The killer is -1 if nobody did it."},
     {"name": "on_deal_damage", "title": "On Damage Dealt", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"anyone\""}], "outputs": ["target", "amount", "x", "y"], "doc": "Starts when you hurt something."},
     {"name": "on_hurt", "title": "On Damage Taken", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"player\""}], "outputs": ["target", "attacker", "amount", "x", "y"], "doc": "Starts when someone loses health. The attacker is -1 if there is none."},
+    {"name": "before_damage", "title": "Before Damage", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"player\""}], "outputs": ["target", "attacker", "amount", "x", "y"], "doc": "Starts right before someone loses health from a hit or an effect. Use Change Damage or Cancel before any Wait. The Damage node doesn't start it."},
+    {"name": "before_death", "title": "Before Death", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"player\""}], "outputs": ["target", "killer", "x", "y"], "doc": "Starts right before damage kills someone. Cancel saves them. It doesn't start for deadly falls."},
     {"name": "on_heal", "title": "On Heal", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"player\""}], "outputs": ["target", "amount"], "doc": "Starts when someone gains health."},
     {"name": "hp_below", "title": "On Low Health", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"player\""}, {"name": "percent", "type": "number", "default": "25"}], "outputs": ["target", "percent"], "doc": "Starts when someone's health drops below this percentage."},
     {"name": "on_spawn", "title": "On Spawn", "category": "Starters", "params": [{"name": "who", "type": "who", "default": "\"enemy\""}], "outputs": ["target", "x", "y"], "doc": "Starts when something appears in the world, also while an area loads."},
-    {"name": "on_item", "title": "On Item Gained", "category": "Starters", "params": [{"name": "item", "type": "any_item", "default": "\"anything\""}], "outputs": ["item", "amount"], "doc": "Starts when an item lands in your bag."},
-    {"name": "on_salt", "title": "On Salt Gained", "category": "Starters", "params": [], "outputs": ["amount"], "doc": "Starts when you gain salt."},
-    {"name": "on_money", "title": "On Money Gained", "category": "Starters", "params": [], "outputs": ["amount"], "doc": "Starts when you gain gold or silver."},
+    {"name": "on_item", "title": "On Item Gained", "category": "Starters", "params": [{"name": "item", "type": "any_item", "default": "\"anything\""}], "outputs": ["item", "amount"], "doc": "Starts when an item lands in your bag. Items from rules don't count."},
+    {"name": "on_salt", "title": "On Salt Gained", "category": "Starters", "params": [], "outputs": ["amount"], "doc": "Starts when you gain salt. Salt from rules doesn't count."},
+    {"name": "on_money", "title": "On Money Gained", "category": "Starters", "params": [], "outputs": ["amount"], "doc": "Starts when you gain gold or silver. Money from rules doesn't count."},
     {"name": "on_level_up", "title": "On Level Up", "category": "Starters", "params": [], "outputs": ["level"], "doc": "Starts when your level goes up."}
   ],
   "functions": [
@@ -41,6 +43,8 @@
     {"name": "char_hp", "title": "Health", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "The current health.", "simple": true},
     {"name": "char_max_hp", "title": "Max Health", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "The highest health the character can have.", "simple": true},
     {"name": "char_facing", "title": "Facing", "category": "Characters", "params": [{"name": "target", "type": "character", "default": "target"}], "returns": true, "doc": "1 when the character looks right, -1 when it looks left.", "simple": true},
+    {"name": "change_damage", "title": "Change Damage", "category": "Change What Happens", "params": [{"name": "amount", "type": "number", "default": "amount * 2"}], "returns": false, "doc": "Set how much health is lost. Only for rules that start with Before Damage.", "simple": true},
+    {"name": "cancel", "title": "Cancel", "category": "Change What Happens", "params": [], "returns": false, "doc": "Stop what is about to happen. After Before Damage there is no damage. After Before Death they keep 1 health and can't be killed by damage for a second.", "simple": true},
     {"name": "give_item", "title": "Give Item", "category": "Items and Progress", "params": [{"name": "item", "type": "item", "default": "\"\""}, {"name": "count", "type": "number", "default": "1"}], "returns": false, "doc": "Put an item in your bag. What doesn't fit is left out.", "simple": true},
     {"name": "take_item", "title": "Take Item", "category": "Items and Progress", "params": [{"name": "item", "type": "item", "default": "\"\""}, {"name": "count", "type": "number", "default": "1"}], "returns": false, "doc": "Take an item from your bag. Things you wear or hold stay.", "simple": true},
     {"name": "item_count", "title": "Item Count", "category": "Items and Progress", "params": [{"name": "item", "type": "item", "default": "\"\""}], "returns": true, "doc": "How many of this item you have.", "simple": true},

@@ -9,10 +9,27 @@ namespace Rulix
     {
         private const int MaxListItems = 10000;
         private const int MaxText = 4000;
+        private const double MaxDamage = 1e9;
 
         public static void Register(Engine engine)
         {
             double Rand() { return engine.Random.NextDouble(); }
+
+            engine.Handle("change_damage", (a, e) =>
+            {
+                e.NeedOpen("before_damage");
+                var amount = a[0].AsNumber();
+                if (double.IsNaN(amount) || double.IsInfinity(amount)) throw new RuleException("the damage is not a normal number");
+                e.Values["amount"] = Math.Max(0.0, Math.Min(MaxDamage, amount));
+                e.Changed = true;
+                return null;
+            });
+            engine.Handle("cancel", (a, e) =>
+            {
+                e.NeedOpen("before_");
+                e.Cancelled = true;
+                return null;
+            });
 
             engine.Handle("rand", (a, e) => a[0].AsNumber() + Rand() * (a[1].AsNumber() - a[0].AsNumber()));
             engine.Handle("rand_int", (a, e) =>

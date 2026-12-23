@@ -12,6 +12,7 @@ namespace Rulix
     {
         private const int SlotRange = 1024;
         private const float SmallestChange = 0.01f;
+        private const double SafeSeconds = 1.0;
 
         private sealed class Slot
         {
@@ -21,12 +22,16 @@ namespace Rulix
             public bool Seen;
             public bool Dying;
             public float Hp;
+            /// <summary>Until this time of the engine nothing can kill the character, because a rule just saved it.</summary>
+            public double SafeUntil;
         }
 
         private readonly GameHost _host;
         private readonly Slot[] _slots;
 
         public Character LastSpawned;
+        /// <summary>True while a Damage node hurts someone. Before Damage ignores that, or it would start itself.</summary>
+        public bool HurtByRule;
 
         public Characters(GameHost host)
         {
@@ -54,11 +59,16 @@ namespace Rulix
             if (c.ID < 0 || c.ID >= Api.All.Length || !ReferenceEquals(Api.All[c.ID], c)) return;
             _slots[c.ID].Generation++;
             _slots[c.ID].Fresh = true;
+            _slots[c.ID].SafeUntil = 0.0;
         }
 
         public void Reset()
         {
-            foreach (var slot in _slots) slot.Fresh = true;
+            foreach (var slot in _slots)
+            {
+                slot.Fresh = true;
+                slot.SafeUntil = 0.0;
+            }
             LastSpawned = null;
         }
 
@@ -122,9 +132,35 @@ namespace Rulix
 
         private Character LastAttacker(Character c)
         {
-            if (c.lastHitBy < 0 || c.lastHitBy >= Api.All.Length || c.lastHitBy == c.ID) return null;
-            var attacker = Api.All[c.lastHitBy];
+            int id = Api.LastHitBy(c);
+            if (id < 0 || id >= Api.All.Length || id == c.ID) return null;
+            var attacker = Api.All[id];
             return attacker != null && attacker.exists ? attacker : null;
+        }
+
+        /// <summary>Called by the game right before someone loses health. Returns how much it should be after the rules had their say.</summary>
+        public float BeforeDamage(Character c, float amount)
+        {
+            var engine = _host.Engine;
+            if (amount <= 0f || !engine.Enabled || !_host.InWorld || !Alive(c)) return amount;
+            if (!HurtByRule && engine.Listens("before_damage"))
+            {
+                var hit = engine.Fire("before_damage", "target", Handle(c), "attacker", Handle(LastAttacker(c)), "amount", amount, "x", c.loc.X, "y", c.loc.Y);
+                amount = hit.Cancelled ? 0f : (float)hit.Values["amount"].AsNumber();
+            }
+            if (amount < c.hp || !Alive(c) || !Api.DiesWithoutHealth(c)) return amount;
+            var slot = _slots[c.ID];
+            if (engine.Now >= slot.SafeUntil)
+            {
+                if (!engine.Listens("before_death")) return amount;
+                float hp = c.hp;
+                var death = engine.Fire("before_death", "target", Handle(c), "killer", Handle(LastAttacker(c)), "x", c.loc.X, "y", c.loc.Y);
+                if (!death.Cancelled || !Alive(c)) return amount;
+                slot.SafeUntil = engine.Now + SafeSeconds;
+                // Health that the rule set or gave back stays.
+                if (c.hp != hp) return 0f;
+            }
+            return Math.Max(0f, c.hp - 1f);
         }
 
         private void Hurt(Character c, float before)

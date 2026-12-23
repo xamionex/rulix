@@ -10,6 +10,17 @@ namespace Rulix
         public Dictionary<string, Val> Values = new Dictionary<string, Val>();
         /// <summary>True while the game still waits for the event, so rules can change its values.</summary>
         public bool Open;
+        /// <summary>A rule decided that this must not happen. Only for events that start before something happens.</summary>
+        public bool Cancelled;
+        /// <summary>A rule just changed a value, so its variables have to follow.</summary>
+        internal bool Changed;
+
+        /// <summary>Check that a rule may still decide about this event.</summary>
+        public void NeedOpen(string starter)
+        {
+            if (!Name.StartsWith(starter, StringComparison.Ordinal)) throw new RuleException(starter == "before_" ? "this only works in a rule that starts with a Before node" : "this only works in a rule that starts with Before Damage");
+            if (!Open) throw new RuleException("it is too late for this. Use it before the first Wait");
+        }
     }
 
     /// <summary>
@@ -85,6 +96,13 @@ namespace Rulix
             Event = ev;
             Current = node;
             _scopes.Add(new Dictionary<string, Val>(ev.Values));
+        }
+
+        /// <summary>Read the values of the event again after a rule changed them.</summary>
+        internal void TakeEventValues()
+        {
+            foreach (var pair in Event.Values) _scopes[0][pair.Key] = pair.Value;
+            Event.Changed = false;
         }
 
         private Val Lookup(string name)

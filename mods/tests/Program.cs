@@ -171,6 +171,29 @@ void Frames(Engine engine, int count) { for (int i = 0; i < count; i++) engine.U
     Equal(one.Canonical, two.Canonical, "positions, names and key order do not change what a rule does");
 }
 {
+    var (engine, host) = Load("change_damage");
+    var hit = engine.Fire("before_damage", "target", 1.0, "attacker", -1.0, "amount", 5.0, "x", 0.0, "y", 0.0);
+    Check(hit.Values["amount"].AsNumber() == 11.0 && !hit.Cancelled, "rules change the damage, and see their own change");
+    Equal("11", host.Text, "the variable follows the change");
+}
+{
+    var (engine, host) = Load("cancel", "cancel_late", "cancel_wrong");
+    var death = engine.Fire("before_death", "target", 1.0, "killer", -1.0, "x", 0.0, "y", 0.0);
+    Check(death.Cancelled, "a rule can cancel an event");
+    Check(!engine.Fire("on_kill", "target", 1.0, "x", 0.0, "y", 0.0).Cancelled, "but only one that has not happened yet");
+    Check(host.Logged.Any(l => l.Contains("starts with a Before node")), "and it says so");
+    Frames(engine, 3);
+    Check(host.Logged.Any(l => l.Contains("too late")), "after a wait it is too late");
+}
+foreach (var game in new[] { "sas1", "sas2" })
+{
+    var host = new Host();
+    var engine = new Engine(NodeList.Embedded(game), host);
+    var examples = MiniJson.AsArray(MiniJson.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(fixturePath), "../examples.json"))));
+    engine.Load(JsonWriter.Write(JsonWriter.Obj("rules", examples.Select((e, i) => JsonWriter.Obj("id", "e" + i, "name", "e" + i, "enabled", true, "script", MiniJson.Field(MiniJson.AsObject(e), "script"))).ToArray())));
+    Check(engine.Rules.Count == examples.Count && host.Logged.Count == 0, "the examples load in " + game + ": " + string.Join("|", host.Logged));
+}
+{
     var file = Path.GetTempFileName();
     var link = new LiveLink(file, Console.WriteLine);
     link.Start();

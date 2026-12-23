@@ -237,9 +237,10 @@ namespace Rulix
             var rule = Rules.FirstOrDefault(r => r.Id == ruleId);
             var node = rule?.Events.FirstOrDefault(n => n.Id == nodeId);
             if (node == null || !Enabled || !rule.Enabled || !Nodes.Events.TryGetValue(node.Function, out var info)) return;
-            var context = new EventContext { Name = node.Function };
+            var context = new EventContext { Name = node.Function, Open = true };
             foreach (var output in info.Outputs) context.Values[output] = TestValue?.Invoke(output) ?? 0.0;
             Start(rule, node, context);
+            context.Open = false;
         }
 
         /// <summary>Lets the game fill test values, for example the nearest enemy as target.</summary>
@@ -300,6 +301,7 @@ namespace Rulix
             if (args.Length != info.Params) throw new RuleException("'" + name + "' expects " + info.Params + " value(s), got " + args.Length);
             if (wantValue && !info.Returns) throw new RuleException("'" + name + "' has no value");
             var result = handler(args, run.Event);
+            if (run.Event.Changed) run.TakeEventValues();
             if (result == null && wantValue) throw new RuleException("'" + name + "' found nothing");
             return result;
         }

@@ -49,7 +49,16 @@ namespace Rulix
             Do("damage", (c, a) =>
             {
                 var amount = Finite(a[1]);
-                if (amount > 0 && Characters.Alive(c)) Api.Damage(c, amount, Api.Player);
+                if (amount <= 0 || !Characters.Alive(c)) return;
+                characters.HurtByRule = true;
+                try
+                {
+                    Api.Damage(c, amount, Api.Player);
+                }
+                finally
+                {
+                    characters.HurtByRule = false;
+                }
             });
             Do("heal", (c, a) =>
             {
@@ -101,25 +110,31 @@ namespace Rulix
 
             engine.Handle("give_item", (a, e) =>
             {
-                Items.Give(Item(a[0]), Count(a[1]));
+                var item = Item(a[0]);
+                var count = Count(a[1]);
+                host.Progress.ByRule(() => Items.Give(item, count));
                 return null;
             });
             engine.Handle("take_item", (a, e) =>
             {
-                Items.Take(Item(a[0]), Count(a[1]));
+                var item = Item(a[0]);
+                var count = Count(a[1]);
+                host.Progress.ByRule(() => Items.Take(item, count));
                 return null;
             });
             engine.Handle("item_count", (a, e) => Items.Bag().TryGetValue(Item(a[0]), out int count) ? count : 0);
             engine.Handle("item_title", (a, e) => Items.Title(Item(a[0])));
             engine.Handle("give_salt", (a, e) =>
             {
-                Items.ChangeSalt(Finite(a[0]));
+                var amount = Finite(a[0]);
+                host.Progress.ByRule(() => Items.ChangeSalt(amount));
                 return null;
             });
             engine.Handle("salt", (a, e) => Items.Salt);
             engine.Handle("give_money", (a, e) =>
             {
-                Items.ChangeMoney(Finite(a[0]));
+                var amount = Finite(a[0]);
+                host.Progress.ByRule(() => Items.ChangeMoney(amount));
                 return null;
             });
             engine.Handle("money", (a, e) => Items.Money);

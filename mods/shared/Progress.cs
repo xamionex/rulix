@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -23,6 +24,24 @@ namespace Rulix
             _bag = null;
             _salt = _money = null;
             _level = null;
+        }
+
+        /// <summary>Do something that a rule asked for. What it gives doesn't count as a gain, or "On Salt Gained, Give Salt" would never end.</summary>
+        public void ByRule(Action action)
+        {
+            double salt = Items.Salt, money = Items.Money;
+            var bag = _bag == null ? null : Items.Bag();
+            action();
+            _salt += Items.Salt - salt;
+            _money += Items.Money - money;
+            if (bag == null) return;
+            foreach (var item in Items.Bag())
+            {
+                bag.TryGetValue(item.Key, out int had);
+                if (item.Value == had) continue;
+                _bag.TryGetValue(item.Key, out int seen);
+                _bag[item.Key] = seen + item.Value - had;
+            }
         }
 
         public void Update(double seconds)

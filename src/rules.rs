@@ -81,6 +81,18 @@ impl RuleFile {
     }
 }
 
+/// A ready-made rule to start from.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Example {
+    pub name: String,
+    pub doc: String,
+    pub script: GraphScript,
+}
+
+pub fn examples() -> Vec<Example> {
+    serde_json::from_str(include_str!("../examples.json")).expect("examples.json is valid")
+}
+
 /// A new rule starts with On Kill, the most common starter.
 pub fn starter_script() -> GraphScript {
     let mut script = GraphScript::default();
