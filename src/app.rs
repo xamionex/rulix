@@ -3,7 +3,8 @@
 use crate::catalog;
 use crate::config::Config;
 use crate::link::{Link, LinkEvent};
-use crate::rules::{Example, examples, Rule, RuleFile, mod_folder, starter_script};
+use crate::rules::{Example, Rule, RuleFile, examples, mod_folder, starter_script};
+use crate::share;
 use crate::steam;
 use egui::{Color32, RichText};
 use sas_parser::{Game, detect_game_folder};
@@ -43,6 +44,10 @@ pub struct RulixApp {
     live: HashMap<String, HashMap<String, LiveMark>>,
     log: VecDeque<String>,
     message: Option<String>,
+    /// Good news, shown until it is closed.
+    note: Option<String>,
+    /// The text in the window for codes, while it is open.
+    pasted: Option<String>,
     save_at: Option<f64>,
     examples: Vec<Example>,
     confirm_delete: Option<String>,
@@ -76,6 +81,8 @@ impl RulixApp {
             live: HashMap::new(),
             log: VecDeque::new(),
             message: None,
+            note: None,
+            pasted: None,
             save_at: None,
             examples: examples(),
             confirm_delete: None,
@@ -272,6 +279,7 @@ impl RulixApp {
 
     fn rule_list(&mut self, ui: &mut egui::Ui) {
         let mut added = None;
+        let mut copy: Option<Vec<Rule>> = None;
         ui.horizontal(|ui| {
             ui.heading("Rules");
             if ui.button("New").clicked() {
@@ -286,7 +294,27 @@ impl RulixApp {
                     }
                 }
             });
+            ui.menu_button("Share", |ui| {
+                let on = self.rules.rules.iter().filter(|r| r.enabled).count();
+                let one = self.rules.rules.iter().find(|r| Some(&r.id) == self.selected.as_ref());
+                if ui.add_enabled(one.is_some(), egui::Button::new("Copy this rule")).clicked() {
+                    copy = one.map(|rule| vec![rule.clone()]);
+                }
+                if ui
+                    .add_enabled(on > 0, egui::Button::new(format!("Copy all rules that are on ({on})")))
+                    .on_hover_text("For playing online, where everyone needs the same rules")
+                    .clicked()
+                {
+                    copy = Some(self.rules.rules.iter().filter(|r| r.enabled).cloned().collect());
+                }
+                if ui.button("Paste a code...").clicked() {
+                    self.pasted = Some(String::new());
+                }
+            });
         });
+        if let Some(rules) = copy {
+            self.copy_code(ui.ctx(), &rules);
+        }
         if let Some(example) = added {
             let id = self.rules.add(&example.name, example.script);
             self.select(Some(id));
@@ -322,6 +350,93 @@ impl RulixApp {
         }
         ui.separator();
         self.rule_details(ui);
+    }
+
+    fn copy_code(&mut self, ctx: &egui::Context, rules: &[Rule]) {
+        match share::encode(self.game, rules.iter()) {
+            Ok(code) => {
+                let what = match rules {
+                    [rule] => format!("the rule {}", rule.name),
+                    _ => format!("{} rules", rules.len()),
+                };
+                self.note = Some(format!("Copied a code for {what}. Your friend can use it with Share, Paste a code."));
+                ctx.copy_text(code);
+                // A file from an older version can miss new defaults. Saving it again keeps both players the same.
+                self.changed(ctx);
+            }
+            Err(error) => self.message = Some(error),
+        }
+    }
+
+    /// The window where a code from a friend goes. It shows what is inside before anything changes.
+    fn paste_window(&mut self, ctx: &egui::Context) {
+        let Some(mut text) = self.pasted.take() else {
+            return;
+        };
+        let mut open = true;
+        let mut done = None;
+        let mut switch_to = None;
+        let place = ctx.content_rect().center_top() + egui::vec2(-230.0, 120.0);
+        let window = egui::Window::new("Paste a code").open(&mut open).collapsible(false).resizable(false);
+        window.default_width(460.0).default_pos(place).show(ctx, |ui| {
+            ui.label("Paste the code from your friend here.");
+            egui::ScrollArea::vertical().id_salt("code").max_height(90.0).show(ui, |ui| {
+                let edit = ui.add(egui::TextEdit::multiline(&mut text).desired_rows(4).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
+                if text.is_empty() {
+                    edit.request_focus();
+                }
+            });
+            if text.trim().is_empty() {
+                return;
+            }
+            let shared = match share::decode(&text) {
+                Ok(shared) => shared,
+                Err(error) => {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                    return;
+                }
+            };
+            ui.separator();
+            if shared.game != self.game {
+                ui.label(format!("These rules are for {}.", shared.game.label()));
+                if ui.button(format!("Open {}", shared.game.label())).clicked() {
+                    switch_to = Some(shared.game);
+                }
+                return;
+            }
+            egui::ScrollArea::vertical().id_salt("shared").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
+                for rule in &shared.rules {
+                    let have = self.rules.rules.iter().any(|r| share::same(&r.script, &rule.script));
+                    let errors = validate_graph_script(&rule.script);
+                    if let Some(error) = errors.first() {
+                        ui.colored_label(ui.visuals().error_fg_color, format!("{} (will not run: {})", rule.name, error.message));
+                    } else {
+                        ui.label(if have { format!("{} (you have this)", rule.name) } else { rule.name.clone() });
+                    }
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Add to my rules").clicked() {
+                    done = Some((shared.rules.clone(), false));
+                }
+                if ui.button("Use only these").on_hover_text("For playing online. Your other rules stay in the list, switched off.").clicked() {
+                    done = Some((shared.rules.clone(), true));
+                }
+            });
+        });
+        if let Some((rules, only)) = done {
+            let first = self.rules.add_shared(&rules, only);
+            self.select(first);
+            self.changed(ctx);
+            return;
+        }
+        if let Some(game) = switch_to {
+            self.open_game(game, ctx);
+        }
+        if open {
+            self.pasted = Some(text);
+        }
     }
 
     fn rule_details(&mut self, ui: &mut egui::Ui) {
@@ -421,6 +536,14 @@ impl RulixApp {
                 }
             });
         }
+        if let Some(note) = self.note.clone() {
+            ui.horizontal(|ui| {
+                ui.label(note);
+                if ui.small_button("Close").clicked() {
+                    self.note = None;
+                }
+            });
+        }
         egui::CollapsingHeader::new(format!("Log ({})", self.log.len())).id_salt("log").show(ui, |ui| {
             if ui.small_button("Clear").clicked() {
                 self.log.clear();
@@ -473,6 +596,7 @@ impl eframe::App for RulixApp {
         }
         egui::Panel::left("rules").default_size(240.0).show(ui, |ui| self.rule_list(ui));
         egui::CentralPanel::default().show(ui, |ui| self.show_editor(ui));
+        self.paste_window(ui.ctx());
         let response = show_theme_window(ui.ctx(), &mut self.theme_open, &mut self.theme, &mut self.theme_editor);
         if response.reset_default {
             self.config.theme = None;

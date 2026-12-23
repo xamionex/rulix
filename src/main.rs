@@ -5,6 +5,7 @@ mod catalog;
 mod config;
 mod link;
 mod rules;
+mod share;
 mod steam;
 
 fn main() -> eframe::Result<()> {

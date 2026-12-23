@@ -1,6 +1,7 @@
 //! The rules of one game. The file is in the BepInEx config folder, so the mod finds it without the app.
 
 use crate::config::write_file;
+use crate::share::{SharedRule, same};
 use sas_ui::script::graph::{GraphScript, fill_defaults, node_for_event};
 use sas_ui::script::api;
 use serde::{Deserialize, Serialize};
@@ -81,6 +82,28 @@ impl RuleFile {
     }
 }
 
+impl RuleFile {
+    /// Add rules from a friend and return the first one. A rule that is already here is switched on instead of added again.
+    /// With `only` every other rule is switched off, so both players end up with the same rules.
+    pub fn add_shared(&mut self, shared: &[SharedRule], only: bool) -> Option<String> {
+        let mut ids = Vec::new();
+        for rule in shared {
+            let old = self.rules.iter_mut().find(|r| !ids.contains(&r.id) && same(&r.script, &rule.script));
+            ids.push(match old {
+                Some(old) => {
+                    old.enabled = true;
+                    old.id.clone()
+                }
+                None => self.add(&rule.name, rule.script.clone()),
+            });
+        }
+        if only {
+            self.rules.iter_mut().for_each(|r| r.enabled = ids.contains(&r.id));
+        }
+        ids.into_iter().next()
+    }
+}
+
 /// A ready-made rule to start from.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Example {
@@ -107,6 +130,26 @@ pub fn starter_script() -> GraphScript {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_rules_are_added_once() {
+        let mut file = RuleFile::default();
+        let examples = examples();
+        file.add("Mine", examples[0].script.clone());
+        file.add("Other", examples[1].script.clone());
+        file.rules[0].enabled = false;
+        let shared: Vec<_> = [&examples[0], &examples[2]]
+            .map(|e| SharedRule {
+                name: e.name.clone(),
+                script: e.script.clone(),
+            })
+            .into();
+        assert_eq!(file.add_shared(&shared, false).as_deref(), Some("rule1"));
+        assert_eq!(file.rules.iter().map(|r| r.enabled).collect::<Vec<_>>(), [true, true, true]);
+        file.add_shared(&shared, true);
+        assert_eq!(file.rules.iter().map(|r| r.enabled).collect::<Vec<_>>(), [true, false, true]);
+        assert_eq!(file.rules[0].name, "Mine");
+    }
 
     #[test]
     fn rules_round_trip_and_ids_stay_unique() {

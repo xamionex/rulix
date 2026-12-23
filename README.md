@@ -21,6 +21,8 @@ Before they start, the mod copies the save of that character to `BepInEx/config/
 ## Playing online
 
 Rules only run when everyone has Rulix with the same rules. Otherwise they pause and the app says why.
+To get the same rules, choose Share, Copy all rules that are on, and send the code to your friend.
+Your friend chooses Share, Paste a code, and Use only these. Other rules stay in the list, switched off.
 The game of the host runs them for everyone. In Salt and Sanctuary this needs SaSTogether.
 Rules are off during invasions and in the Colosseum.
 

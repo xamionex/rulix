@@ -9,6 +9,19 @@ using Rulix;
 // Runs the engine without a game. Usage: dotnet run --project mods/tests
 // The rules come from tests/fixtures.json, which the tests of the app validate too, so both sides agree on the format.
 
+// With two rule files it only says whether two players with these files would match: dotnet run --project mods/tests a.json b.json
+if (args.Length == 2)
+{
+    var prints = args.Select(file =>
+    {
+        var engine = new Engine(NodeList.Embedded("sas1"), new Host());
+        engine.Load(File.ReadAllText(file));
+        return engine.Fingerprint;
+    }).ToArray();
+    Console.WriteLine(prints[0] == prints[1] ? "The same rules." : "Different rules.");
+    return prints[0] == prints[1] ? 0 : 1;
+}
+
 var failures = 0;
 var fixturePath = Path.Combine(AppContext.BaseDirectory, "../../../../../tests/fixtures.json");
 var fixtures = MiniJson.AsObject(MiniJson.Parse(File.ReadAllText(fixturePath)));
