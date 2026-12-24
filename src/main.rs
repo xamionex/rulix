@@ -12,11 +12,11 @@ mod update;
 
 fn main() -> eframe::Result<()> {
     if let Some(folder) = config::folder() {
-        sas_ui::install_crash_log(folder, format!("Rulix {}", env!("CARGO_PKG_VERSION")));
+        sas_ui::install_crash_log(folder, format!("Rulix {}", mods::VERSION));
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Rulix")
+            .with_title(format!("Rulix (v{})", mods::VERSION))
             .with_inner_size([1400.0, 860.0])
             .with_min_inner_size([800.0, 500.0]),
         renderer: if std::env::var("SAS_GL").is_ok() {
