@@ -31,6 +31,8 @@ namespace Rulix
         private bool _wantsChoices;
         private bool _panicHeld;
         private string _paused;
+        private readonly StatusNotice _notice = new StatusNotice();
+        private string _shownStatus;
         private string _sentState;
         private DateTime _nextReport;
 
@@ -123,15 +125,15 @@ namespace Rulix
                 Characters.Reset();
                 Progress.Reset();
                 _savedCopy = false;
+                _notice.Told(StatusNotice.On);
             }
             var paused = Api.PauseReason() ?? _online?.PauseReason;
             if (paused != _paused)
             {
                 _paused = paused;
                 if (paused != null) Engine.StopAll();
-                bool expected = _online != null && _online.HostRuns;
-                if (paused != null && !expected && SwitchedOn && Engine.Rules.Any(r => r.Enabled)) Show(paused, 5);
             }
+            TellStatus();
             Engine.Enabled = SwitchedOn && _paused == null;
             if (Engine.Enabled && !_savedCopy && Engine.Rules.Any(r => r.Enabled))
             {
@@ -142,6 +144,23 @@ namespace Rulix
             if (Engine.Enabled) Progress.Update(seconds);
             else Progress.Reset();
             Engine.Update(seconds);
+        }
+
+        private bool HostRuns { get { return _online != null && _online.HostRuns && Api.PauseReason() == null; } }
+
+        /// <summary>Says when the rules go off, and also when they are on again.</summary>
+        private void TellStatus()
+        {
+            if (!SwitchedOn || !Engine.Rules.Any(r => r.Enabled))
+            {
+                _notice.Told(StatusNotice.On);
+                return;
+            }
+            var status = _notice.Update(RealTime, HostRuns ? StatusNotice.On : _paused ?? StatusNotice.On, _online != null && _online.Checking);
+            if (status == null) return;
+            // The old status would contradict the new one.
+            _messages.RemoveAll(m => m.Key == _shownStatus);
+            _shownStatus = Show(status, status == StatusNotice.On ? 3 : 5);
         }
 
         private void LeaveWorld()
@@ -172,7 +191,9 @@ namespace Rulix
         {
             SwitchedOn = on;
             if (!on) Engine.StopAll();
-            Show(on ? "Rules are on" : "Rules are off", 2);
+            _messages.RemoveAll(m => m.Key == _shownStatus);
+            _notice.Told(StatusNotice.On);
+            _shownStatus = Show(on ? StatusNotice.On : "Rules are off", 2);
         }
 
         private void OnMessage(Dictionary<string, object> message)
@@ -194,7 +215,7 @@ namespace Rulix
         private void SendState(bool always)
         {
             var state = JsonWriter.Obj("type", "state", "game", Api.Game, "version", PluginInfo.PluginVersion,
-                "in_world", _inWorld, "on", SwitchedOn, "paused", _paused ?? "",
+                "in_world", _inWorld, "on", SwitchedOn, "paused", _paused ?? "", "host_runs", HostRuns,
                 "stopped", Engine.Rules.Where(r => r.StoppedBecause != null).ToDictionary(r => r.Id, r => (object)r.StoppedBecause));
             var text = JsonWriter.Write(state);
             if (!always && text == _sentState) return;
@@ -202,14 +223,16 @@ namespace Rulix
             Link.Send(state);
         }
 
-        public void Show(string text, double seconds)
+        /// <summary>Returns the text as it is on the screen.</summary>
+        public string Show(string text, double seconds)
         {
             // The game fonts only have these characters for sure.
             text = new string(text.Take(200).Select(c => c >= ' ' && c <= '~' ? c : '?').ToArray());
-            if (text.Length == 0) return;
+            if (text.Length == 0) return text;
             _messages.RemoveAll(m => m.Key == text);
             if (_messages.Count >= MaxMessages) _messages.RemoveAt(0);
             _messages.Add(new KeyValuePair<string, double>(text, RealTime + Math.Max(0.1, Math.Min(60.0, seconds))));
+            return text;
         }
 
         private static double RealTime { get { return System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency; } }

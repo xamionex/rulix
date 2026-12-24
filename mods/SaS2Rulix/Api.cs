@@ -28,6 +28,8 @@ namespace Rulix
 
         private static readonly PlaySoundCall PlaySnd = AccessTools.MethodDelegate<PlaySoundCall>(
             AccessTools.Method(typeof(Sound), "PlaySnd", new[] { typeof(int), typeof(string), typeof(Vector2), typeof(bool), typeof(int) }));
+        private static readonly Action<CharAnim, string, bool, bool> SetAnim = AccessTools.MethodDelegate<Action<CharAnim, string, bool, bool>>(
+            AccessTools.Method(typeof(CharAnim), "SetAnim", new[] { typeof(string), typeof(bool), typeof(bool) }));
         private static readonly Func<bool> InColosseum = AccessTools.MethodDelegate<Func<bool>>(AccessTools.PropertyGetter(typeof(ColosseumMgr), "IsActive"));
 
         public static Character[] All { get { return CharMgr.character; } }
@@ -84,9 +86,28 @@ namespace Rulix
             int face = Player != null && Player.loc.X > loc.X ? 1 : 0;
             int id = CharMgr.AddCharacter(loc, face, monster);
             if (id < 0) return null;
-            // The game only tells the other players about monsters that it added itself.
-            NetworkEvents.OnCharacterAdd(CharMgr.character[id]);
-            return CharMgr.character[id];
+            var c = CharMgr.character[id];
+            PutOnGround(c);
+            // The game only tells the other players about monsters that it added itself. This message also has the state and the animation.
+            NetworkEvents.OnCharacterSpawn(id, false, 0f);
+            return c;
+        }
+
+        /// <summary>
+        /// The game adds every monster as if it stands on the ground, and one that stands in the air stays stuck there.
+        /// Like this it falls the way it does when it runs off a ledge.
+        /// </summary>
+        private static void PutOnGround(Character c)
+        {
+            if (c.state != Character.STATE_GROUNDED) return;
+            float ground = CharCols.GetGround(c.loc + new Vector2(0f, -32f));
+            // Others, like a mimic that waits as a chest, can't fall.
+            if (ground - c.loc.Y > 30f && c.anim.animName == "idle")
+            {
+                c.state = Character.STATE_AIRBORNE;
+                SetAnim(c.anim, "fly", false, true);
+            }
+            else c.loc.Y = ground;
         }
 
         public static void Kill(Character c, Character killer)

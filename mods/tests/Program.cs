@@ -169,14 +169,40 @@ void Frames(Engine engine, int count) { for (int i = 0; i < count; i++) engine.U
     Run(3, "x", "x");
     Check(a.PauseReason == null, "broken messages change nothing for long");
     guest.Peer = null;
-    Run(10, "x", "x");
-    Check(a.PauseReason == "Rules are off: Friend doesn't have Rulix", "silence means no Rulix");
+    Run(60, "x", "x");
+    Check(a.PauseReason == null, "a friend in a loading screen or another window still has the same rules");
+    guest.Peer = host;
+    Run(1, "x", "y");
+    Check(a.PauseReason == "Rules are off: Friend has different rules", "and a change is noticed right after that");
     host.Blocked = "no";
     Run(1, "x", "x");
     Equal("no", a.PauseReason, "the session can forbid rules");
     host.Active = false;
     Run(1, "x", "x");
     Check(a.PauseReason == null, "on again after the session");
+}
+{
+    var silent = new FakeSession { IsHost = true, Active = true };
+    var online = new Online(silent, "1");
+    double now = 0;
+    void Run(double seconds) { for (double end = now + seconds; now < end; now += 0.2) online.Update(now, "x", true, true); }
+    Run(5);
+    now += 100;
+    Run(5);
+    Check(online.Checking && online.PauseReason == "Rules are off: checking the rules of Friend", "our own loading screen doesn't count as silence");
+    Run(10);
+    Check(!online.Checking && online.PauseReason == "Rules are off: no answer from Friend. Do they have Rulix?", "someone who never answers is reported");
+}
+{
+    var notice = new StatusNotice();
+    Check(notice.Update(0, StatusNotice.On, false) == null, "nothing to say when the rules are on from the start");
+    Equal("checking", notice.Update(1, "checking", true), "checking is shown right away");
+    Check(notice.Update(1.2, StatusNotice.On, false) == null, "the result has to last a moment");
+    Equal(StatusNotice.On, notice.Update(2.3, StatusNotice.On, false), "then it says that the rules are on");
+    Check(notice.Update(9, StatusNotice.On, false) == null, "but only once");
+    Check(notice.Update(10, "off", false) == null && notice.Update(10.5, StatusNotice.On, false) == null && notice.Update(20, StatusNotice.On, false) == null, "a short interruption is not shown");
+    Check(notice.Update(30, "off", false) == null, "a longer one");
+    Equal("off", notice.Update(31.1, "off", false), "is");
 }
 {
     var one = Rule.Parse(MiniJson.Parse("{\"id\":\"a\",\"script\":{\"graph\":{\"nodes\":{\"n1\":{\"kind\":\"event\",\"function\":\"tick\",\"pos\":[1,2]}}}}}"));

@@ -33,6 +33,8 @@ struct GameState {
     in_world: bool,
     on: bool,
     paused: String,
+    /// Online the game of the host runs the rules for everyone.
+    host_runs: bool,
     /// Version of the running mod.
     version: String,
     /// Rules the mod stopped, with the reason.
@@ -232,6 +234,7 @@ impl RulixApp {
                     in_world: message["in_world"].as_bool().unwrap_or_default(),
                     on: message["on"].as_bool().unwrap_or_default(),
                     paused: text(&message["paused"]),
+                    host_runs: message["host_runs"].as_bool().unwrap_or_default(),
                     version: text(&message["version"]),
                     stopped: message["stopped"]
                         .as_object()
@@ -306,6 +309,8 @@ impl RulixApp {
                 (ui.visuals().weak_text_color(), "Game not running".to_string())
             } else if !self.state.on {
                 (ui.visuals().warn_fg_color, "Rules are switched off".to_string())
+            } else if self.state.host_runs {
+                (Color32::from_rgb(90, 190, 90), "Live, the host's game runs the rules".to_string())
             } else if !self.state.paused.is_empty() {
                 (ui.visuals().warn_fg_color, self.state.paused.clone())
             } else if self.state.in_world {

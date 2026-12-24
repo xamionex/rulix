@@ -29,13 +29,19 @@ namespace Rulix
     public sealed class Online
     {
         private const double SendSeconds = 2.0;
-        private const double ForgetSeconds = 8.0;
-        private const double GraceSeconds = 6.0;
+        /// <summary>Someone who joins can be in a loading screen for a while.</summary>
+        private const double GraceSeconds = 15.0;
+        /// <summary>A longer gap between two updates means that our own game stood still, and then nobody could answer.</summary>
+        private const double LongestStep = 0.5;
 
         private sealed class Other
         {
             public double Joined;
-            public double Heard = double.NegativeInfinity;
+            /// <summary>
+            /// Stays true until the player leaves, because games go silent while they load or are in the background.
+            /// Nothing is missed that way. A game sends its rules again as soon as they change.
+            /// </summary>
+            public bool Heard;
             public string Version;
             public string Rules;
             public bool On;
@@ -46,7 +52,9 @@ namespace Rulix
         private readonly Dictionary<string, Other> _others = new Dictionary<string, Other>();
         private string _sent;
         private double _nextSend;
+        /// <summary>Seconds in which this game was running.</summary>
         private double _now;
+        private double _lastUpdate;
         private bool _toldActive;
 
         public Online(ISession session, string version)
@@ -62,6 +70,9 @@ namespace Rulix
         /// <summary>True while the rules match and the host's game runs them for us.</summary>
         public bool HostRuns { get; private set; }
 
+        /// <summary>True while the rules only wait for the first answer of someone who just joined.</summary>
+        public bool Checking { get; private set; }
+
         public static string Fingerprint(string canonicalRules)
         {
             using (var sha = SHA256.Create())
@@ -71,7 +82,8 @@ namespace Rulix
         /// <summary>Call often. The fingerprint must be the one of the rules that are loaded now.</summary>
         public void Update(double now, string fingerprint, bool anyRules, bool switchedOn)
         {
-            _now = now;
+            _now += Math.Max(0.0, Math.Min(LongestStep, now - _lastUpdate));
+            _lastUpdate = now;
             if (_session == null) return;
             bool active = anyRules && switchedOn;
             if (active != _toldActive)
@@ -79,7 +91,7 @@ namespace Rulix
                 _toldActive = active;
                 _session.SetRulesActive(active);
             }
-            HostRuns = false;
+            HostRuns = Checking = false;
             if (!_session.Active)
             {
                 _others.Clear();
@@ -92,11 +104,15 @@ namespace Rulix
             bool someoneNew = false;
             foreach (var player in present.Where(p => !_others.ContainsKey(p.Key)))
             {
-                _others[player.Key] = new Other { Joined = now };
+                _others[player.Key] = new Other { Joined = _now };
                 someoneNew = true;
             }
             Announce(present, fingerprint, switchedOn, someoneNew);
-            PauseReason = _session.Blocked ?? present.Select(p => Difference(p.Value, _others[p.Key], fingerprint)).FirstOrDefault(r => r != null);
+            // A real difference is more useful to know than that someone else did not answer yet.
+            var waiting = present.Where(p => !_others[p.Key].Heard).ToArray();
+            PauseReason = _session.Blocked
+                ?? present.Except(waiting).Select(p => Difference(p.Value, _others[p.Key], fingerprint, _version)).FirstOrDefault(r => r != null)
+                ?? Silent(waiting);
             if (PauseReason != null || _session.IsHost) return;
             HostRuns = true;
             PauseReason = "The host's game runs the rules";
@@ -112,11 +128,17 @@ namespace Rulix
             foreach (var player in present) _session.Send(player.Key, data);
         }
 
-        private string Difference(string name, Other other, string fingerprint)
+        private string Silent(KeyValuePair<string, string>[] waiting)
         {
-            if (_now - other.Heard > ForgetSeconds)
-                return _now - other.Joined < GraceSeconds ? "Rules are off: checking the rules of " + name : "Rules are off: " + name + " doesn't have Rulix";
-            if (other.Version != _version) return "Rules are off: " + name + " has Rulix " + other.Version + " and you have " + _version;
+            if (waiting.Length == 0) return null;
+            var late = waiting.Where(p => _now - _others[p.Key].Joined >= GraceSeconds).ToArray();
+            Checking = late.Length == 0;
+            return Checking ? "Rules are off: checking the rules of " + waiting[0].Value : "Rules are off: no answer from " + late[0].Value + ". Do they have Rulix?";
+        }
+
+        private static string Difference(string name, Other other, string fingerprint, string version)
+        {
+            if (other.Version != version) return "Rules are off: " + name + " has Rulix " + other.Version + " and you have " + version;
             if (other.Rules != fingerprint) return "Rules are off: " + name + " has different rules";
             return other.On ? null : "Rules are off: " + name + " switched them off";
         }
@@ -140,7 +162,7 @@ namespace Rulix
             other.Version = version.Length > 20 ? version.Substring(0, 20) : version;
             other.Rules = MiniJson.Str(MiniJson.Field(message, "rules"));
             other.On = MiniJson.Bool(MiniJson.Field(message, "on"));
-            other.Heard = _now;
+            other.Heard = true;
         }
     }
 }
