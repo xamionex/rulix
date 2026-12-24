@@ -260,11 +260,11 @@ namespace Rulix
                         double limit = settings[1].AsNumber();
                         return context.Values["percent"].AsNumber() < limit && context.Values["before"].AsNumber() >= limit && Fits(context, settings[0]);
                     }
+                case "on_kill": return Fits(context, settings[0]) && FromAllowedPlayer(context, settings, true);
+                case "on_deal_damage": return Fits(context, settings[0]) && FromAllowedPlayer(context, settings, false);
                 case "before_damage":
                 case "before_death":
-                case "on_kill":
                 case "on_death":
-                case "on_deal_damage":
                 case "on_hurt":
                 case "on_heal":
                 case "on_spawn": return Fits(context, settings[0]);
@@ -276,6 +276,13 @@ namespace Rulix
         {
             var character = Characters.Find(context.Values["target"]);
             return character != null && Characters.Fits(character, who.AsString());
+        }
+
+        /// <summary>Rules that were saved before 0.2.1 don't have the setting, so they get the default from nodes.json.</summary>
+        private bool FromAllowedPlayer(EventContext context, Val[] settings, bool byDefault)
+        {
+            bool online = settings.Length > 1 ? settings[1].Truthy() : byDefault;
+            return online || Characters.HitByYou(Characters.Find(context.Values["target"]));
         }
 
         private readonly KeyTracker _keys = new KeyTracker();

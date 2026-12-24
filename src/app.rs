@@ -129,7 +129,13 @@ impl RulixApp {
         self.check_mods();
         if let Some(folder) = self.config.game_folder(game) {
             match RuleFile::load(folder) {
-                Ok(rules) => self.rules = rules,
+                Ok(rules) => {
+                    // Settings that nodes got since then are written out, or a friend with the same rules would not match.
+                    if !rules.rules.is_empty() && rules.for_game() != rules {
+                        self.save_at = Some(0.0);
+                    }
+                    self.rules = rules;
+                }
                 Err(error) => self.broken = Some(error),
             }
             let ctx = ctx.clone();

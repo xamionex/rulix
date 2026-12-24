@@ -138,6 +138,13 @@ namespace Rulix
             return attacker != null && attacker.exists ? attacker : null;
         }
 
+        /// <summary>True when the last hit came from the player at this PC and not from a friend.</summary>
+        public bool HitByYou(Character c)
+        {
+            var attacker = LastAttacker(c);
+            return attacker != null && attacker == Api.Player;
+        }
+
         /// <summary>Called by the game right before someone loses health. Returns how much it should be after the rules had their say.</summary>
         public float BeforeDamage(Character c, float amount)
         {
@@ -168,7 +175,7 @@ namespace Rulix
             double amount = before - c.hp;
             var attacker = LastAttacker(c);
             Fire("on_hurt", c, "attacker", Handle(attacker), "amount", amount);
-            if (attacker != null && attacker == Api.Player && c != attacker) Fire("on_deal_damage", c, "amount", amount);
+            if (attacker != null && Api.IsAnyPlayer(attacker) && c != attacker) Fire("on_deal_damage", c, "amount", amount);
             if (!_host.Engine.Listens("hp_below")) return;
             double max = Math.Max(1.0, Api.MaxHp(c));
             _host.Engine.Fire("hp_below", "target", Handle(c), "percent", c.hp / max * 100.0, "before", before / max * 100.0);
@@ -179,7 +186,7 @@ namespace Rulix
             var killer = LastAttacker(c);
             Fire("on_death", c, "killer", Handle(killer));
             if (c == Api.Player) Fire("player_death", c, "killer", Handle(killer));
-            else if (killer != null && killer == Api.Player) Fire("on_kill", c);
+            else if (killer != null && Api.IsAnyPlayer(killer)) Fire("on_kill", c);
         }
     }
 }

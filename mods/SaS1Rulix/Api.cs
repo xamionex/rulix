@@ -50,6 +50,8 @@ namespace Rulix
 
         public static bool IsEnemy(Character c) { return c.playerIdx < 0 && c.team == Character.TEAM_BAD_GUYS && c.npcIdx < 0; }
         public static bool IsBoss(Character c) { return c.boss && c.playerIdx < 0; }
+        /// <summary>You or a friend. SaSTogether shows friends as characters without a player and marks them with this flag.</summary>
+        public static bool IsAnyPlayer(Character c) { return c.playerIdx > -1 || c.flag == "#sastogether-proxy"; }
         public static int LastHitBy(Character c) { return c.lastHitBy; }
         public static bool DiesWithoutHealth(Character c) { return true; }
         public static float MaxHp(Character c) { return c.stats.GetMaxHP(); }

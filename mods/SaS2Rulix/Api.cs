@@ -8,7 +8,9 @@ using System.Text;
 using Bestiary.monsters;
 using HarmonyLib;
 using Menumancer.hud;
+using NetworkingCommon;
 using ProjectMage;
+using ProjectMage.Networking;
 using ProjectMage.character.buffs;
 using ProjectMage.gamestate;
 using ProjectMage.hit;
@@ -53,6 +55,8 @@ namespace Rulix
         }
 
         public static bool IsBoss(Character c) { return c.IsMageOrBoss() && c.playerIdx < 0; }
+        /// <summary>You or a friend.</summary>
+        public static bool IsAnyPlayer(Character c) { return c.playerIdx > -1; }
         /// <summary>Mages, some bosses and monsters that can be devoured only get weak without health. The game handles them on its own.</summary>
         public static bool DiesWithoutHealth(Character c)
         {
@@ -227,6 +231,19 @@ namespace Rulix
         {
             _changed = 1f;
             Plugin.Guard(h => Api.NoteHit(targ, owner));
+        }
+
+        /// <summary>Hits by friends arrive here. The game remembers who it was only after the damage.</summary>
+        [HarmonyPrefix, HarmonyPatch(typeof(NetworkEvents), "OnPacket", typeof(INetworkPlayer), typeof(CharacterDamagePacket))]
+        private static void FriendHits(INetworkPlayer sender, CharacterDamagePacket damagePacket)
+        {
+            Plugin.Guard(h =>
+            {
+                if (damagePacket.characterIndex >= CharMgr.character.Length) return;
+                var target = CharMgr.character[damagePacket.characterIndex];
+                var player = NetworkMgr.Instance.GetRemotePlayer(sender, damagePacket.playerIndex);
+                if (player != null && player.active && target.iteration == damagePacket.iteration && target.hp > 0f) Api.NoteHit(target, CharMgr.character[player.charIdx]);
+            });
         }
 
         [HarmonyPrefix, HarmonyPatch(typeof(HitManager), "DealDamage")]

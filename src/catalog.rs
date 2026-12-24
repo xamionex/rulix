@@ -189,7 +189,8 @@ fn keys() -> Vec<Choice> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sas_ui::script::graph::GraphScript;
+    use sas_ui::script::ast::Expr;
+    use sas_ui::script::graph::{GraphScript, fill_defaults, node_for_event};
     use sas_ui::script::graph_validate::validate_graph_script;
     use sas_ui::script::{api, parse_expr_text};
     use std::collections::{BTreeMap, HashSet};
@@ -213,6 +214,17 @@ mod tests {
                 for param in params {
                     assert!(parse_expr_text(param.default).is_ok(), "default of {name}.{}", param.name);
                 }
+            }
+            // Rules from before the setting for online players existed get it with its default.
+            let mut old = GraphScript::default();
+            for (event, online) in [("on_kill", true), ("on_deal_damage", false)] {
+                let mut node = node_for_event(api::event_def(event).unwrap());
+                node.inputs.insert("arg0".to_string(), Expr::Str { value: "boss".to_string() });
+                old.graph = Default::default();
+                let id = old.graph.add_node(node);
+                fill_defaults(&mut old);
+                assert_eq!(old.graph.nodes[&id].inputs["arg0"], Expr::Str { value: "boss".to_string() });
+                assert_eq!(old.graph.nodes[&id].inputs["arg1"], Expr::Bool { value: online });
             }
             let examples = crate::rules::examples().into_iter().map(|e| (e.name, e.script));
             for (name, script) in fixtures.clone().into_iter().chain(examples) {
