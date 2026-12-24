@@ -13,6 +13,8 @@ pub struct Config {
     /// The game that was open last.
     pub sas1_open: bool,
     pub theme: Option<Theme>,
+    /// Whether to ask GitHub for a newer Rulix at every start. Nothing until the user has answered.
+    pub check_updates: Option<bool>,
 }
 
 pub fn folder() -> Option<PathBuf> {

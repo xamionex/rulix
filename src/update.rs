@@ -1,4 +1,4 @@
-//! Asks GitHub once per start whether there is a newer Rulix.
+//! Asks GitHub once per start whether there is a newer Rulix, if the user allowed it.
 
 use crate::mods::{VERSION, numbers};
 use std::sync::mpsc::{Receiver, channel};

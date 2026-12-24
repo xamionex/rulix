@@ -12,7 +12,8 @@ This is an early version. More nodes are coming.
 3. Press Install mod at the top of the app, then start the game.
 
 The mods are inside the app. When you start a newer Rulix, it updates the mods in both games by itself.
-The app also asks GitHub at every start whether there is a newer Rulix and shows a button to get it.
+The app can also check for a newer Rulix and show a button to get it. It asks you first, and then makes 1 call to GitHub at every start.
+To change your answer, use Check for updates on start at the top of the app. Make the window wider if you don't see it.
 
 ## How it works
 

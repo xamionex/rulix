@@ -24,6 +24,8 @@ const SAVE_DELAY: f64 = 0.4;
 const MAX_LOG: usize = 500;
 /// How often to look whether BepInEx or the mod were installed in the meantime, in seconds.
 const MOD_CHECK: f64 = 2.0;
+/// Space the checkbox for updates needs in the top bar. In a smaller window it would cover the status.
+const UPDATES_WIDTH: f32 = 210.0;
 
 /// What the game told us about itself.
 #[derive(Default)]
@@ -52,7 +54,8 @@ pub struct RulixApp {
     log: VecDeque<String>,
     installed: ModState,
     next_mod_check: f64,
-    updates: Receiver<String>,
+    /// Only there when the user allowed the check.
+    updates: Option<Receiver<String>>,
     /// A newer version of Rulix that can be downloaded.
     newer: Option<String>,
     message: Option<String>,
@@ -80,6 +83,7 @@ impl RulixApp {
             theme.apply(&cc.egui_ctx);
         }
         let game = if config.sas1_open { Game::Sas1 } else { Game::Sas2 };
+        let updates = (config.check_updates == Some(true)).then(|| update::check(cc.egui_ctx.clone()));
         let mut app = Self {
             theme: config.theme.clone().unwrap_or_else(Theme::dark),
             config,
@@ -94,7 +98,7 @@ impl RulixApp {
             log: VecDeque::new(),
             installed: ModState::default(),
             next_mod_check: 0.0,
-            updates: update::check(cc.egui_ctx.clone()),
+            updates,
             newer: None,
             message: None,
             note: None,
@@ -341,8 +345,48 @@ impl RulixApp {
                 if ui.button("Game folder...").clicked() {
                     self.choose_folder(ui.ctx());
                 }
+                let mut allowed = self.config.check_updates == Some(true);
+                if ui.available_width() >= UPDATES_WIDTH
+                    && ui.checkbox(&mut allowed, "Check for updates on start").on_hover_text("Makes 1 call to GitHub per start").changed()
+                {
+                    self.allow_updates(allowed, ui.ctx());
+                }
             });
         });
+    }
+
+    /// Asked when the app opens, until there is an answer.
+    fn ask_about_updates(&mut self, ctx: &egui::Context) {
+        if self.config.check_updates.is_some() {
+            return;
+        }
+        let mut answer = None;
+        egui::Modal::new(egui::Id::new("ask_about_updates")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading("Check for updates?");
+            ui.label("Rulix can check for a newer version every time it starts. This makes 1 call to GitHub per start.");
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Check on start").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Don't check").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if let Some(allowed) = answer {
+            self.allow_updates(allowed, ctx);
+        }
+    }
+
+    fn allow_updates(&mut self, allowed: bool, ctx: &egui::Context) {
+        self.config.check_updates = Some(allowed);
+        self.save_config();
+        // Switching it off and on again must not ask GitHub a second time.
+        if allowed && self.updates.is_none() {
+            self.updates = Some(update::check(ctx.clone()));
+        }
     }
 
     fn choose_folder(&mut self, ctx: &egui::Context) {
@@ -653,7 +697,7 @@ impl eframe::App for RulixApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let now = ui.input(|i| i.time);
         self.read_link(now);
-        if let Ok(version) = self.updates.try_recv() {
+        if let Some(version) = self.updates.as_ref().and_then(|updates| updates.try_recv().ok()) {
             self.newer = Some(version);
         }
         if matches!(self.installed, ModState::NoBepInEx | ModState::Missing) && now >= self.next_mod_check {
@@ -670,6 +714,7 @@ impl eframe::App for RulixApp {
         }
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("bottom").show(ui, |ui| self.bottom(ui));
+        self.ask_about_updates(ui.ctx());
         if let Some(error) = self.broken.clone() {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.colored_label(ui.visuals().error_fg_color, error);
