@@ -26,7 +26,9 @@ To change your answer, use Check for updates on start at the top of the app. Mak
 - F8 switches all rules off and on. You can change the key in the config of the mod.
 
 Rules can change your character for real.
-Before they start, the mod copies the save of that character to `BepInEx/config/Rulix/backups` and keeps the newest 10 copies of each slot.
+Before they start, the mod copies the save of that character to a `Rulix backups` folder and keeps the newest 10 copies of each slot.
+On Windows it is in `Documents\Salt and Sanctuary` or `Documents\Salt and Sacrifice`, next to `savedata`. In the Linux version of Salt and Sanctuary it is in `~/.local/share/SaltAndSanctuary`.
+Copies that an older version made in the game folder are moved there.
 
 ## Playing online
 

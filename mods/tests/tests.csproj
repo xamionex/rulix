@@ -7,6 +7,7 @@
     </PropertyGroup>
     <ItemGroup>
         <Compile Include="../core/*.cs" LinkBase="core"/>
+        <Compile Include="../shared/SaveBackup.cs" LinkBase="shared"/>
         <EmbeddedResource Include="../../nodes.json" LogicalName="nodes.json"/>
     </ItemGroup>
 </Project>

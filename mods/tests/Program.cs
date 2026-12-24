@@ -267,6 +267,30 @@ foreach (var game in new[] { "sas1", "sas2" })
     }
 }
 
+{
+    var root = Path.Combine(Path.GetTempPath(), "rulix-backup-" + Guid.NewGuid());
+    var saves = Path.Combine(root, "savedata");
+    var old = Path.Combine(root, "game", "backups");
+    Directory.CreateDirectory(saves);
+    Directory.CreateDirectory(old);
+    var save = Path.Combine(saves, "dat1.slv");
+    File.WriteAllText(save, "new");
+    for (int i = 10; i < 20; i++) File.WriteAllText(Path.Combine(old, "dat1 2020-01-" + i + " 00-00-00.slv"), "old" + i);
+    File.WriteAllText(Path.Combine(old, "dat2 2020-01-01 00-00-00.slv"), "other");
+    var folder = SaveBackup.FolderFor(save);
+    Equal(Path.Combine(root, "Rulix backups"), folder, "copies go next to savedata");
+    Equal(Path.Combine(root, "SaltAndSanctuary", "Rulix backups"), SaveBackup.FolderFor(Path.Combine(root, "SaltAndSanctuary", "dat1.slv")), "without savedata they go beside the save");
+    var backup = new SaveBackup(old, _ => { });
+    backup.Make(save);
+    backup.Make(save);
+    var copies = Directory.GetFiles(folder, "dat1 *.slv").OrderBy(f => f, StringComparer.Ordinal).ToArray();
+    Equal("10", copies.Length.ToString(), "the newest 10 copies stay");
+    Equal("old11,new", File.ReadAllText(copies.First()) + "," + File.ReadAllText(copies.Last()), "old copies are moved and the oldest goes first");
+    Check(File.Exists(Path.Combine(folder, "dat2 2020-01-01 00-00-00.slv")) && !Directory.Exists(old), "the old folder is emptied and removed");
+    Equal("1", Directory.GetFileSystemEntries(saves).Length.ToString(), "savedata only has the save");
+    Directory.Delete(root, true);
+}
+
 Console.WriteLine(failures == 0 ? "All tests passed." : failures + " test(s) failed.");
 return failures == 0 ? 0 : 1;
 
