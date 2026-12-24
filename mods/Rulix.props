@@ -4,7 +4,12 @@
         <TargetFramework>net452</TargetFramework>
         <AssemblyName>amione.$(Product)</AssemblyName>
         <RootNamespace>$(Product)</RootNamespace>
-        <Version>0.1.0</Version>
+        <!-- The app and the mods always have the same version, the first one in Cargo.toml. -->
+        <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../Cargo.toml')), `[0-9]+\.[0-9]+\.[0-9]+`).Value)</Version>
+        <!-- The same code always gives the same file, without folders of this PC in it. -->
+        <Deterministic>true</Deterministic>
+        <PathMap>$(MSBuildThisFileDirectory)=/rulix/mods/</PathMap>
+        <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <LangVersion>latest</LangVersion>
         <DebugType>embedded</DebugType>
@@ -43,6 +48,8 @@
             <BuildFiles Include="$(Outdir)\*"/>
         </ItemGroup>
         <Copy SourceFiles="@(BuildFiles)" DestinationFolder="$(ProjectDir)$(Product)\plugins"/>
+        <!-- The app has the mods built in and takes them from here. -->
+        <Copy SourceFiles="$(Outdir)$(AssemblyName).dll" DestinationFolder="$(MSBuildThisFileDirectory)dist"/>
     </Target>
 
     <Target Name="ZipProjectDirectory" AfterTargets="Build">

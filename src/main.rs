@@ -4,9 +4,11 @@ mod app;
 mod catalog;
 mod config;
 mod link;
+mod mods;
 mod rules;
 mod share;
 mod steam;
+mod update;
 
 fn main() -> eframe::Result<()> {
     if let Some(folder) = config::folder() {

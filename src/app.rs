@@ -3,9 +3,11 @@
 use crate::catalog;
 use crate::config::Config;
 use crate::link::{Link, LinkEvent};
+use crate::mods::{self, ModState};
 use crate::rules::{Example, Rule, RuleFile, examples, mod_folder, starter_script};
 use crate::share;
 use crate::steam;
+use crate::update;
 use egui::{Color32, RichText};
 use sas_parser::{Game, detect_game_folder};
 use sas_ui::node_editor::support::editor_visuals;
@@ -15,10 +17,13 @@ use sas_ui::script::graph_validate::validate_graph_script;
 use sas_ui::{Theme, ThemeEditorState, show_theme_window};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
+use std::sync::mpsc::Receiver;
 
 /// Typing is saved and sent when it stops for this long, in seconds.
 const SAVE_DELAY: f64 = 0.4;
 const MAX_LOG: usize = 500;
+/// How often to look whether BepInEx or the mod were installed in the meantime, in seconds.
+const MOD_CHECK: f64 = 2.0;
 
 /// What the game told us about itself.
 #[derive(Default)]
@@ -26,6 +31,8 @@ struct GameState {
     in_world: bool,
     on: bool,
     paused: String,
+    /// Version of the running mod.
+    version: String,
     /// Rules the mod stopped, with the reason.
     stopped: HashMap<String, String>,
 }
@@ -43,6 +50,11 @@ pub struct RulixApp {
     /// Node activity by rule and node path.
     live: HashMap<String, HashMap<String, LiveMark>>,
     log: VecDeque<String>,
+    installed: ModState,
+    next_mod_check: f64,
+    updates: Receiver<String>,
+    /// A newer version of Rulix that can be downloaded.
+    newer: Option<String>,
     message: Option<String>,
     /// Good news, shown until it is closed.
     note: Option<String>,
@@ -80,6 +92,10 @@ impl RulixApp {
             state: GameState::default(),
             live: HashMap::new(),
             log: VecDeque::new(),
+            installed: ModState::default(),
+            next_mod_check: 0.0,
+            updates: update::check(cc.egui_ctx.clone()),
+            newer: None,
             message: None,
             note: None,
             pasted: None,
@@ -104,6 +120,7 @@ impl RulixApp {
         self.live.clear();
         self.broken = None;
         self.rules = RuleFile::default();
+        self.check_mods();
         if let Some(folder) = self.config.game_folder(game) {
             match RuleFile::load(folder) {
                 Ok(rules) => self.rules = rules,
@@ -113,6 +130,40 @@ impl RulixApp {
             self.link = Some(Link::new(mod_folder(folder), move || ctx.request_repaint()));
         }
         self.select(self.rules.rules.first().map(|r| r.id.clone()));
+    }
+
+    /// See whether the mod is there, and update old ones in both games.
+    fn check_mods(&mut self) {
+        let mut updated = Vec::new();
+        for game in [Game::Sas1, Game::Sas2] {
+            let Some(folder) = self.config.game_folder(game) else {
+                continue;
+            };
+            if mods::state(folder, game) != ModState::Old {
+                continue;
+            }
+            match mods::install(folder, game) {
+                Ok(()) => updated.push(game.label()),
+                Err(error) => self.message = Some(error),
+            }
+        }
+        if !updated.is_empty() {
+            self.note = Some(format!("Updated the mod for {} to version {}. If the game is running, restart it.", updated.join(" and "), mods::VERSION));
+        }
+        self.installed = self.config.game_folder(self.game).map(|folder| mods::state(folder, self.game)).unwrap_or_default();
+    }
+
+    fn install_mod(&mut self) {
+        let Some(folder) = self.config.game_folder(self.game) else {
+            return;
+        };
+        match mods::install(folder, self.game) {
+            Ok(()) => {
+                self.note = Some(format!("Installed the mod for {}, version {}. If the game is running, restart it.", self.game.label(), mods::VERSION));
+                self.installed = ModState::Ready;
+            }
+            Err(error) => self.message = Some(error),
+        }
     }
 
     fn save_config(&mut self) {
@@ -177,6 +228,7 @@ impl RulixApp {
                     in_world: message["in_world"].as_bool().unwrap_or_default(),
                     on: message["on"].as_bool().unwrap_or_default(),
                     paused: text(&message["paused"]),
+                    version: text(&message["version"]),
                     stopped: message["stopped"]
                         .as_object()
                         .map(|m| m.iter().map(|(id, reason)| (id.clone(), text(reason))).collect())
@@ -234,7 +286,19 @@ impl RulixApp {
             }
             ui.separator();
             let connected = self.link.as_ref().is_some_and(Link::connected);
-            let (color, status) = if !connected {
+            let running = mods::numbers(&self.state.version);
+            let mine = mods::numbers(mods::VERSION);
+            let (color, status) = if !connected && self.installed == ModState::NoBepInEx {
+                (ui.visuals().warn_fg_color, "This game needs BepInEx first".to_string())
+            } else if !connected && self.installed == ModState::Missing {
+                (ui.visuals().warn_fg_color, "The mod is not installed".to_string())
+            } else if !connected && self.installed == ModState::Old {
+                (ui.visuals().warn_fg_color, "The mod is old".to_string())
+            } else if self.installed == ModState::Newer || connected && running > mine {
+                (ui.visuals().warn_fg_color, "The mod is newer than this app. Update Rulix".to_string())
+            } else if connected && !running.is_empty() && running < mine {
+                (ui.visuals().warn_fg_color, "Restart the game to use the updated mod".to_string())
+            } else if !connected {
                 (ui.visuals().weak_text_color(), "Game not running".to_string())
             } else if !self.state.on {
                 (ui.visuals().warn_fg_color, "Rules are switched off".to_string())
@@ -246,6 +310,19 @@ impl RulixApp {
                 (Color32::from_rgb(90, 190, 90), "Connected, waiting for you to enter the world".to_string())
             };
             ui.label(RichText::new(status).color(color));
+            if !connected {
+                match self.installed {
+                    ModState::NoBepInEx => {
+                        let page = mods::bepinex_page(self.game);
+                        if ui.button("Get BepInEx").on_hover_text(format!("Opens {page}")).clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(page));
+                        }
+                    }
+                    ModState::Missing if ui.button("Install mod").clicked() => self.install_mod(),
+                    ModState::Old if ui.button("Update mod").clicked() => self.install_mod(),
+                    _ => {}
+                }
+            }
             if connected && ui.button(if self.state.on { "Switch rules off" } else { "Switch rules on" }).clicked() {
                 let on = !self.state.on;
                 if let Some(link) = &mut self.link {
@@ -255,6 +332,11 @@ impl RulixApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Theme").clicked() {
                     self.theme_open = true;
+                }
+                if let Some(version) = &self.newer
+                    && ui.button(format!("Get Rulix {version}")).on_hover_text("There is a new version. It brings its own mods and updates them in your games.").clicked()
+                {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(update::PAGE));
                 }
                 if ui.button("Game folder...").clicked() {
                     self.choose_folder(ui.ctx());
@@ -571,6 +653,13 @@ impl eframe::App for RulixApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let now = ui.input(|i| i.time);
         self.read_link(now);
+        if let Ok(version) = self.updates.try_recv() {
+            self.newer = Some(version);
+        }
+        if matches!(self.installed, ModState::NoBepInEx | ModState::Missing) && now >= self.next_mod_check {
+            self.next_mod_check = now + MOD_CHECK;
+            self.check_mods();
+        }
         if let Some(at) = self.save_at {
             if at <= now {
                 self.save_now();

@@ -5,6 +5,15 @@ For example: On Kill, wait 2 seconds, spawn another monster.
 
 This is an early version. More nodes are coming.
 
+## Installing
+
+1. Install BepInEx for [Salt and Sanctuary](https://www.nexusmods.com/saltandsanctuary/mods/109) or [Salt and Sacrifice](https://www.nexusmods.com/saltandsacrifice/mods/43).
+2. Download Rulix for Windows or Linux from the [latest release](https://github.com/xamionex/rulix/releases/latest), unpack it anywhere and start it.
+3. Press Install mod at the top of the app, then start the game.
+
+The mods are inside the app. When you start a newer Rulix, it updates the mods in both games by itself.
+The app also asks GitHub at every start whether there is a newer Rulix and shows a button to get it.
+
 ## How it works
 
 - The Rulix app is where you make rules. It finds your games by itself.
@@ -35,6 +44,9 @@ Mods, in `mods/SaS1Rulix` or `mods/SaS2Rulix`:
 1. Put the game and BepInEx dlls in `lib`.
 2. Write the path of your game folder in `.gamelocation` to copy the mod there after every build.
 3. Run `dotnet build -c Release`.
+
+This also copies the mod to `mods/dist`, which the app has built in, so build the mods before the app and commit that folder.
+The app and the mods share the version in `Cargo.toml`. Pushing a tag like `v0.2.0` makes a release on GitHub.
 
 Tests: `./local_build.sh test` for the app and `dotnet run --project mods/tests` for the part of the mods that runs the rules.
 
