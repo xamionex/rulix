@@ -1,5 +1,5 @@
 internal static class PluginInfo {
 public const string PluginGuid = "amione.SaS1Rulix";
 public const string PluginName = "SaS1Rulix";
-public const string PluginVersion = "0.2.1";
+public const string PluginVersion = "0.2.2";
 }
