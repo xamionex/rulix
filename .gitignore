@@ -6,6 +6,7 @@
 *.user
 bin/
 obj/
+Cargo.lock
 .gamelocation
 /mods/*/lib/
 /mods/SaS1Rulix/SaS1Rulix/
