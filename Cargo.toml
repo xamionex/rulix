@@ -1,6 +1,6 @@
 [package]
 name = "rulix"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 description = "Node based rules that change Salt and Sanctuary and Salt and Sacrifice while they run"
 
