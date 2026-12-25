@@ -1,0 +1,30 @@
+Make your own rules by connecting nodes, for example: On Kill, wait 2 seconds, spawn another monster.
+This is an early version. More nodes are coming.
+
+[size=4][b]Features[/b][/size]
+[list]
+[*]Changes in the app reach the running game right away.[/*]
+[*]The Examples menu has ready-made rules to start from, like Second chance or Double salt.[/*]
+[*]Before Damage and Before Death start before it happens, so a rule can change the damage or cancel it.[/*]
+[*]Nodes light up when they run, and mistakes are marked on the node that has them.[/*]
+[*]Rules also work without the app. They are saved in BepInEx/config/Rulix/rules.json.[/*]
+[*]F8 switches all rules off and on. You can change the key in the config of the mod.[/*]
+[*]One app for both Salt and Sanctuary and Salt and Sacrifice.[/*]
+[/list]
+
+[size=4][b]Installation instructions[/b][/size]
+[b][url=https://www.nexusmods.com/saltandsanctuary/mods/109]Requires Sanctuary BepInEx[/url][/b]
+Install Sanctuary BepInEx, then download rulix for your platform, unpack it anywhere and open it.
+Press Install mod at the top, then start the game. The mod is inside the app, and newer apps update it by themselves.
+If you wish to have auto-updates/update checking, download from [url=https://github.com/xamionex/rulix/releases/latest]GitHub[/url] instead.
+
+[size=4][b]Your saves[/b][/size]
+Rules can change your character for real.
+Before they start, the mod copies the save of that character to a Rulix backups folder and keeps the newest 10 copies of each slot.
+The folder is in Documents\Salt and Sanctuary next to savedata on Windows, and in ~/.local/share/SaltAndSanctuary in the Linux version.
+
+[size=4][b]Playing online[/b][/size]
+Rules only run when everyone has Rulix with the same rules. Otherwise they pause and the app says why. This needs SaSTogether.
+To get the same rules, choose Share, Copy all rules that are on, and send the code to your friend.
+Your friend chooses Share, Paste a code, and Use only these.
+Rules are off during invasions.

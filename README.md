@@ -8,12 +8,12 @@ This is an early version. More nodes are coming.
 ## Installing
 
 1. Install BepInEx for [Salt and Sanctuary](https://www.nexusmods.com/saltandsanctuary/mods/109) or [Salt and Sacrifice](https://www.nexusmods.com/saltandsacrifice/mods/43).
-2. Download Rulix for Windows or Linux from the [latest release](https://github.com/xamionex/rulix/releases/latest), unpack it anywhere and start it.
+2. Download the `-github` file for Windows or Linux from the [latest release](https://github.com/xamionex/rulix/releases/latest), unpack it anywhere and start it.
 3. Press Install mod at the top of the app, then start the game.
 
 The mods are inside the app. When you start a newer Rulix, it updates the mods in both games by itself.
-The app can also check for a newer Rulix and show a button to get it. It asks you first, and then makes 1 call to GitHub at every start.
-To change your answer, use Check for updates on start at the top of the app.
+The version from GitHub can also check for a newer Rulix, which makes 1 call to GitHub at every start, and install it by itself. It asks you first.
+To change your answers, use the Updates menu at the top of the app. The `-nexus` version never goes online for updates.
 After an update it shows what changed, and the Changelog button at the top shows it again.
 
 ## How it works
@@ -52,6 +52,7 @@ Mods, in `mods/SaS1Rulix` or `mods/SaS2Rulix`:
 This also copies the mod to `mods/dist`, which the app has built in, so build the mods before the app and commit that folder.
 The app and the mods share the version in `Cargo.toml`. Pushing a tag like `v0.2.0` makes a release on GitHub.
 Add the changes of a new version to the top of `CHANGELOG.md`. The popup and the GitHub release use it, and the build fails without an entry.
+Start a line with `GitHub version: ` to leave it out of the `-nexus` version.
 
 Tests: `./local_build.sh test` for the app and `dotnet run --project mods/tests` for the part of the mods that runs the rules.
 

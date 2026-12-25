@@ -14,7 +14,7 @@ use sas_ui::node_editor::support::editor_visuals;
 use sas_ui::node_editor::{EditorMode, LiveMark, NodeEditorState, edit_script, open_script};
 use sas_ui::script::api::{Choice, set_choices};
 use sas_ui::script::graph_validate::validate_graph_script;
-use sas_ui::{Theme, ThemeEditorState, Updates, show_theme_window};
+use sas_ui::{Theme, ThemeEditorState, UPDATES, UpdateSettings, Updates, show_theme_window};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 
@@ -24,7 +24,7 @@ const MAX_LOG: usize = 500;
 /// How often to look whether BepInEx or the mod were installed in the meantime, in seconds.
 const MOD_CHECK: f64 = 2.0;
 /// Space the buttons on the right of the top bar need. With less they get their own row, so they never cover the status.
-const RIGHT_WIDTH: f32 = 560.0;
+const RIGHT_WIDTH: f32 = 430.0;
 
 /// What the game told us about itself.
 #[derive(Default)]
@@ -359,8 +359,12 @@ impl RulixApp {
                 self.choose_folder(ui.ctx());
             }
             self.updates.buttons(ui);
-            if Updates::checkbox(ui, &mut self.config.check_updates) {
-                self.save_config();
+            if UPDATES {
+                ui.menu_button("Updates", |ui| {
+                    if Updates::checkboxes(ui, &mut self.config.check_updates, &mut self.config.install_updates) {
+                        self.save_config();
+                    }
+                });
             }
         });
     }
@@ -687,7 +691,12 @@ impl eframe::App for RulixApp {
         }
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("bottom").show(ui, |ui| self.bottom(ui));
-        if self.updates.show(ui.ctx(), &mut self.config.check_updates, &mut self.config.last_version, false) {
+        let settings = UpdateSettings {
+            check: &mut self.config.check_updates,
+            install: &mut self.config.install_updates,
+            last_version: &mut self.config.last_version,
+        };
+        if self.updates.show(ui.ctx(), settings, false) {
             self.save_config();
         }
         if let Some(error) = self.broken.clone() {

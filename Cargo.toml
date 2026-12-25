@@ -4,6 +4,11 @@ version = "0.2.4"
 edition = "2024"
 description = "Node based rules that change Salt and Sanctuary and Salt and Sacrifice while they run"
 
+[features]
+default = ["updates"]
+# The check for a newer version and installing it. The version for Nexus Mods is built without it.
+updates = ["sas-ui/updates"]
+
 [dependencies]
 sas-parser = { git = "https://github.com/xamionex/sas-parser.git" }
 sas-ui = { git = "https://github.com/xamionex/sas-ui.git" }

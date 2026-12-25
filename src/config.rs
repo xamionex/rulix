@@ -15,6 +15,8 @@ pub struct Config {
     pub theme: Option<Theme>,
     /// Whether to ask GitHub for a newer Rulix at every start. Nothing until the user has answered.
     pub check_updates: Option<bool>,
+    /// Whether to install a newer version without asking again. None until the user has answered.
+    pub install_updates: Option<bool>,
     /// The version whose changelog the user has seen. "0" for users who come from a version without a changelog.
     pub last_version: Option<String>,
 }

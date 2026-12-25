@@ -26,5 +26,7 @@ fn main() -> eframe::Result<()> {
         },
         ..Default::default()
     };
-    eframe::run_native("Rulix", options, Box::new(|cc| Ok(Box::new(app::RulixApp::new(cc)))))
+    let result = eframe::run_native("Rulix", options, Box::new(|cc| Ok(Box::new(app::RulixApp::new(cc)))));
+    sas_ui::restart_if_asked();
+    result
 }

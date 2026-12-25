@@ -61,23 +61,33 @@ jobs:
         with:
           tool: cargo-zigbuild
 
-      - name: Build (Linux)
-        if: matrix.platform == 'linux'
-        run: cargo zigbuild --locked --release --target ${{ matrix.zig_target }}
-
-      - name: Build (Windows)
-        if: matrix.platform == 'windows'
-        run: cargo build --locked --release --target ${{ matrix.target }}
+      # Nexus Mods does not allow programs that update themselves, so its version is built without that code.
+      - name: Build both versions
+        shell: bash
+        run: |
+          build="cargo build --target ${{ matrix.target }}"
+          exe=""
+          if [ "${{ matrix.platform }}" = linux ]; then build="cargo zigbuild --target ${{ matrix.zig_target }}"; fi
+          if [ "${{ matrix.platform }}" = windows ]; then exe=".exe"; fi
+          for version in github nexus; do
+            features=""
+            if [ $version = nexus ]; then features="--no-default-features"; fi
+            $build --locked --release --bin rulix $features
+            mkdir -p staging/$version
+            cp "target/${{ matrix.target }}/release/rulix$exe" staging/$version/
+          done
+          grep -q api.github.com staging/github/*
+          if grep -q api.github.com staging/nexus/*; then echo "The Nexus version can still look for updates"; exit 1; fi
 
       - name: Package
         shell: pwsh
         run: |
-          $exe = if ("${{ matrix.platform }}" -eq "windows") { ".exe" } else { "" }
-          New-Item -ItemType Directory -Force -Path staging | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/rulix$exe" -Destination staging
-          Push-Location staging
-          7z a -tzip -mx=9 "../rulix-${{ matrix.platform }}.zip" * | Out-Null
-          Pop-Location
+          foreach ($version in "github", "nexus") {
+            Push-Location "staging/$version"
+            # 7z creates a standard ZIP that anyone can open without 7-Zip installed
+            7z a -tzip -mx=9 -mpass=15 "../../rulix-${{ matrix.platform }}-$version.zip" * | Out-Null
+            Pop-Location
+          }
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7
@@ -97,7 +107,9 @@ jobs:
       # The apps read the changes of a newer version from here, so the changelog has to stay in this form.
       - name: Write the release notes
         run: |
-          awk '/^## / && ++n == 2 { print "<details>\n<summary>Older versions</summary>\n" } n { print } END { if (n > 1) print "\n</details>" }' CHANGELOG.md > notes.md
+          echo "Download a \`-github\` file. The \`-nexus\` files are for Nexus Mods and can't check for updates." > notes.md
+          echo >> notes.md
+          awk '/^## / && ++n == 2 { print "<details>\n<summary>Older versions</summary>\n" } n { print } END { if (n > 1) print "\n</details>" }' CHANGELOG.md >> notes.md
 
       - name: Download all artifacts
         uses: actions/download-artifact@v8
