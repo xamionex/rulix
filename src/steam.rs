@@ -9,6 +9,25 @@ const GAMES: [(Game, u32, &str); 2] = [
     (Game::Sas2, 1437400, "Project Mage"),
 ];
 
+/// The game in a folder, and the folder that BepInEx belongs in.
+/// On macOS the files of the game are inside an app like Salt.app, and BepInEx uses the folder that has this app in it.
+pub fn find_game_in(folder: &Path) -> Option<(Game, PathBuf)> {
+    if let Some(game) = detect_game_folder(folder) {
+        let app = folder.ancestors().find(|part| is_app(part));
+        return Some((game, app.and_then(Path::parent).unwrap_or(folder).to_path_buf()));
+    }
+    if is_app(folder) {
+        return Some((detect_game_folder(&folder.join("Contents/Resources"))?, folder.parent()?.to_path_buf()));
+    }
+    let apps = std::fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path()).filter(|path| is_app(path));
+    let game = apps.map(|app| app.join("Contents/Resources")).find_map(|files| detect_game_folder(&files))?;
+    Some((game, folder.to_path_buf()))
+}
+
+fn is_app(path: &Path) -> bool {
+    path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("app"))
+}
+
 /// Key and value of a `"key" "value"` line in Steam's text files.
 fn pair(line: &str) -> Option<(&str, String)> {
     let mut parts = line.split('"');
@@ -42,7 +61,7 @@ fn game_in_library(library: &Path, game: Game, app_id: u32, usual_name: &str) ->
         .into_iter()
         .flatten()
         .map(|name| apps.join("common").join(name))
-        .find(|folder| detect_game_folder(folder) == Some(game))
+        .find(|folder| find_game_in(folder).is_some_and(|(found, _)| found == game))
 }
 
 /// Games installed in any library of the given Steam folders.
@@ -78,6 +97,8 @@ fn steam_folders() -> Vec<PathBuf> {
         ".steam/root",
         ".var/app/com.valvesoftware.Steam/.local/share/Steam",
         "snap/steam/common/.local/share/Steam",
+        // macOS
+        "Library/Application Support/Steam",
     ]
     .iter()
     .map(|folder| home.join(folder))
@@ -110,4 +131,26 @@ fn registry_value(output: &str) -> Option<PathBuf> {
 
 pub fn find_games() -> Vec<(Game, PathBuf)> {
     find_games_in(&steam_folders())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_macos_version_of_sanctuary() {
+        let steam = std::env::temp_dir().join(format!("rulix-steam-{}", std::process::id()));
+        let game = steam.join("steamapps/common/Salt and Sanctuary");
+        let app = game.join("Salt.app");
+        let files = app.join("Contents/Resources");
+        let loot = files.join("loot/data/classic");
+        std::fs::create_dir_all(&loot).unwrap();
+        assert_eq!(find_game_in(&game), None);
+        std::fs::write(loot.join("loot.zlx"), "").unwrap();
+        assert_eq!(find_games_in(std::slice::from_ref(&steam)), [(Game::Sas1, game.clone())]);
+        for chosen in [&game, &app, &files] {
+            assert_eq!(find_game_in(chosen), Some((Game::Sas1, game.clone())), "{}", chosen.display());
+        }
+        std::fs::remove_dir_all(&steam).unwrap();
+    }
 }

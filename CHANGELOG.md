@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1
+- Add a macOS version of the app, for Salt and Sanctuary
+
 ## 0.3.0
 - GitHub version: There is a separate version for Nexus Mods now, which never goes online
 - GitHub version: Install updates automatically, if you allow it

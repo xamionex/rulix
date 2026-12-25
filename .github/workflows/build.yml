@@ -27,6 +27,11 @@ jobs:
             platform: windows
             target: x86_64-pc-windows-msvc
 
+          # Only Salt and Sanctuary has a macOS version that the mods fit to.
+          - os: macos-latest
+            platform: macos
+            target: x86_64-apple-darwin
+
     runs-on: ${{ matrix.os }}
 
     steps:

@@ -9,7 +9,7 @@ use crate::share;
 use crate::steam;
 use crate::update::APP;
 use egui::{Color32, RichText};
-use sas_parser::{Game, detect_game_folder};
+use sas_parser::Game;
 use sas_ui::node_editor::support::editor_visuals;
 use sas_ui::node_editor::{EditorMode, LiveMark, NodeEditorState, edit_script, open_script};
 use sas_ui::script::api::{Choice, set_choices};
@@ -73,7 +73,7 @@ impl RulixApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut config = Config::load();
         for (game, folder) in steam::find_games() {
-            if config.game_folder(game).is_none_or(|old| detect_game_folder(old) != Some(game)) {
+            if config.game_folder(game).is_none_or(|old| steam::find_game_in(old).is_none_or(|(found, _)| found != game)) {
                 config.set_game_folder(game, folder);
             }
         }
@@ -373,8 +373,8 @@ impl RulixApp {
         let Some(folder) = rfd::FileDialog::new().set_title("Choose a game folder").pick_folder() else {
             return;
         };
-        match detect_game_folder(&folder) {
-            Some(game) => {
+        match steam::find_game_in(&folder) {
+            Some((game, folder)) => {
                 self.save_now();
                 self.config.set_game_folder(game, folder);
                 self.open_game(game, ctx);

@@ -8,7 +8,8 @@ This is an early version. More nodes are coming.
 ## Installing
 
 1. Install BepInEx for [Salt and Sanctuary](https://www.nexusmods.com/saltandsanctuary/mods/109) or [Salt and Sacrifice](https://www.nexusmods.com/saltandsacrifice/mods/43).
-2. Download the `-github` file for Windows or Linux from the [latest release](https://github.com/xamionex/rulix/releases/latest), unpack it anywhere and start it.
+2. Download the `-github` file for Windows, Linux or macOS from the [latest release](https://github.com/xamionex/rulix/releases/latest), unpack it anywhere and start it.
+   On macOS, Rulix only works with Salt and Sanctuary, because Salt and Sacrifice is a different Unity build there.
 3. Press Install mod at the top of the app, then start the game.
 
 The mods are inside the app. When you start a newer Rulix, it updates the mods in both games by itself.
@@ -28,7 +29,7 @@ After an update it shows what changed, and the Changelog button at the top shows
 
 Rules can change your character for real.
 Before they start, the mod copies the save of that character to a `Rulix backups` folder and keeps the newest 10 copies of each slot.
-On Windows it is in `Documents\Salt and Sanctuary` or `Documents\Salt and Sacrifice`, next to `savedata`. In the Linux version of Salt and Sanctuary it is in `~/.local/share/SaltAndSanctuary`.
+On Windows it is in `Documents\Salt and Sanctuary` or `Documents\Salt and Sacrifice`, next to `savedata`. In the Linux version of Salt and Sanctuary it is in `~/.local/share/SaltAndSanctuary`, and on macOS in `~/Library/Application Support/SaltAndSanctuary`.
 Copies that an older version made in the game folder are moved there.
 
 ## Playing online
