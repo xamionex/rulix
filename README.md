@@ -13,7 +13,8 @@ This is an early version. More nodes are coming.
 
 The mods are inside the app. When you start a newer Rulix, it updates the mods in both games by itself.
 The app can also check for a newer Rulix and show a button to get it. It asks you first, and then makes 1 call to GitHub at every start.
-To change your answer, use Check for updates on start at the top of the app. Make the window wider if you don't see it.
+To change your answer, use Check for updates on start at the top of the app.
+After an update it shows what changed, and the Changelog button at the top shows it again.
 
 ## How it works
 
@@ -50,6 +51,7 @@ Mods, in `mods/SaS1Rulix` or `mods/SaS2Rulix`:
 
 This also copies the mod to `mods/dist`, which the app has built in, so build the mods before the app and commit that folder.
 The app and the mods share the version in `Cargo.toml`. Pushing a tag like `v0.2.0` makes a release on GitHub.
+Add the changes of a new version to the top of `CHANGELOG.md`. The popup and the GitHub release use it, and the build fails without an entry.
 
 Tests: `./local_build.sh test` for the app and `dotnet run --project mods/tests` for the part of the mods that runs the rules.
 

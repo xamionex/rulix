@@ -7,25 +7,24 @@ use crate::mods::{self, ModState};
 use crate::rules::{Example, Rule, RuleFile, examples, mod_folder, starter_script};
 use crate::share;
 use crate::steam;
-use crate::update;
+use crate::update::APP;
 use egui::{Color32, RichText};
 use sas_parser::{Game, detect_game_folder};
 use sas_ui::node_editor::support::editor_visuals;
 use sas_ui::node_editor::{EditorMode, LiveMark, NodeEditorState, edit_script, open_script};
 use sas_ui::script::api::{Choice, set_choices};
 use sas_ui::script::graph_validate::validate_graph_script;
-use sas_ui::{Theme, ThemeEditorState, show_theme_window};
+use sas_ui::{Theme, ThemeEditorState, Updates, show_theme_window};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
-use std::sync::mpsc::Receiver;
 
 /// Typing is saved and sent when it stops for this long, in seconds.
 const SAVE_DELAY: f64 = 0.4;
 const MAX_LOG: usize = 500;
 /// How often to look whether BepInEx or the mod were installed in the meantime, in seconds.
 const MOD_CHECK: f64 = 2.0;
-/// Space the checkbox for updates needs in the top bar. In a smaller window it would cover the status.
-const UPDATES_WIDTH: f32 = 210.0;
+/// Space the buttons on the right of the top bar need. With less they get their own row, so they never cover the status.
+const RIGHT_WIDTH: f32 = 560.0;
 
 /// What the game told us about itself.
 #[derive(Default)]
@@ -56,10 +55,7 @@ pub struct RulixApp {
     log: VecDeque<String>,
     installed: ModState,
     next_mod_check: f64,
-    /// Only there when the user allowed the check.
-    updates: Option<Receiver<String>>,
-    /// A newer version of Rulix that can be downloaded.
-    newer: Option<String>,
+    updates: Updates,
     message: Option<String>,
     /// Good news, shown until it is closed.
     note: Option<String>,
@@ -85,7 +81,7 @@ impl RulixApp {
             theme.apply(&cc.egui_ctx);
         }
         let game = if config.sas1_open { Game::Sas1 } else { Game::Sas2 };
-        let updates = (config.check_updates == Some(true)).then(|| update::check(cc.egui_ctx.clone()));
+        let updates = Updates::new(APP, config.last_version.as_deref());
         let mut app = Self {
             theme: config.theme.clone().unwrap_or_else(Theme::dark),
             config,
@@ -101,7 +97,6 @@ impl RulixApp {
             installed: ModState::default(),
             next_mod_check: 0.0,
             updates,
-            newer: None,
             message: None,
             note: None,
             pasted: None,
@@ -291,7 +286,7 @@ impl RulixApp {
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        let fits = ui.horizontal(|ui| {
             for game in [Game::Sas1, Game::Sas2] {
                 if ui.selectable_label(self.game == game, game.label()).clicked() && self.game != game {
                     self.open_game(game, ui.ctx());
@@ -344,60 +339,30 @@ impl RulixApp {
                     link.send(&json!({ "type": "switch", "on": on }));
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Theme").clicked() {
-                    self.theme_open = true;
-                }
-                if let Some(version) = &self.newer
-                    && ui.button(format!("Get Rulix {version}")).on_hover_text("There is a new version. It brings its own mods and updates them in your games.").clicked()
-                {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(update::PAGE));
-                }
-                if ui.button("Game folder...").clicked() {
-                    self.choose_folder(ui.ctx());
-                }
-                let mut allowed = self.config.check_updates == Some(true);
-                if ui.available_width() >= UPDATES_WIDTH
-                    && ui.checkbox(&mut allowed, "Check for updates on start").on_hover_text("Makes 1 call to GitHub per start").changed()
-                {
-                    self.allow_updates(allowed, ui.ctx());
-                }
-            });
+            let fits = ui.available_width() >= RIGHT_WIDTH;
+            if fits {
+                self.right_buttons(ui);
+            }
+            fits
         });
-    }
-
-    /// Asked when the app opens, until there is an answer.
-    fn ask_about_updates(&mut self, ctx: &egui::Context) {
-        if self.config.check_updates.is_some() {
-            return;
-        }
-        let mut answer = None;
-        egui::Modal::new(egui::Id::new("ask_about_updates")).show(ctx, |ui| {
-            ui.set_width(380.0);
-            ui.heading("Check for updates?");
-            ui.label("Rulix can check for a newer version every time it starts. This makes 1 call to GitHub per start.");
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Check on start").clicked() {
-                    answer = Some(true);
-                }
-                if ui.button("Don't check").clicked() {
-                    answer = Some(false);
-                }
-            });
-        });
-        if let Some(allowed) = answer {
-            self.allow_updates(allowed, ctx);
+        if !fits.inner {
+            ui.horizontal(|ui| self.right_buttons(ui));
         }
     }
 
-    fn allow_updates(&mut self, allowed: bool, ctx: &egui::Context) {
-        self.config.check_updates = Some(allowed);
-        self.save_config();
-        // Switching it off and on again must not ask GitHub a second time.
-        if allowed && self.updates.is_none() {
-            self.updates = Some(update::check(ctx.clone()));
-        }
+    fn right_buttons(&mut self, ui: &mut egui::Ui) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("Theme").clicked() {
+                self.theme_open = true;
+            }
+            if ui.button("Game folder...").clicked() {
+                self.choose_folder(ui.ctx());
+            }
+            self.updates.buttons(ui);
+            if Updates::checkbox(ui, &mut self.config.check_updates) {
+                self.save_config();
+            }
+        });
     }
 
     fn choose_folder(&mut self, ctx: &egui::Context) {
@@ -708,9 +673,6 @@ impl eframe::App for RulixApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let now = ui.input(|i| i.time);
         self.read_link(now);
-        if let Some(version) = self.updates.as_ref().and_then(|updates| updates.try_recv().ok()) {
-            self.newer = Some(version);
-        }
         if matches!(self.installed, ModState::NoBepInEx | ModState::Missing) && now >= self.next_mod_check {
             self.next_mod_check = now + MOD_CHECK;
             self.check_mods();
@@ -725,7 +687,9 @@ impl eframe::App for RulixApp {
         }
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("bottom").show(ui, |ui| self.bottom(ui));
-        self.ask_about_updates(ui.ctx());
+        if self.updates.show(ui.ctx(), &mut self.config.check_updates, &mut self.config.last_version, false) {
+            self.save_config();
+        }
         if let Some(error) = self.broken.clone() {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.colored_label(ui.visuals().error_fg_color, error);

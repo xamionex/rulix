@@ -92,6 +92,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - uses: actions/checkout@v6
+
+      # The apps read the changes of a newer version from here, so the changelog has to stay in this form.
+      - name: Write the release notes
+        run: |
+          awk '/^## / && ++n == 2 { print "<details>\n<summary>Older versions</summary>\n" } n { print } END { if (n > 1) print "\n</details>" }' CHANGELOG.md > notes.md
+
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
@@ -104,4 +111,5 @@ jobs:
         with:
           name: "Rulix ${{ github.ref_name }}"
           files: ./dist/*.zip
+          body_path: notes.md
           generate_release_notes: true

@@ -15,6 +15,8 @@ pub struct Config {
     pub theme: Option<Theme>,
     /// Whether to ask GitHub for a newer Rulix at every start. Nothing until the user has answered.
     pub check_updates: Option<bool>,
+    /// The version whose changelog the user has seen. "0" for users who come from a version without a changelog.
+    pub last_version: Option<String>,
 }
 
 pub fn folder() -> Option<PathBuf> {
@@ -26,10 +28,12 @@ pub fn folder() -> Option<PathBuf> {
 
 impl Config {
     pub fn load() -> Self {
-        folder()
-            .and_then(|dir| std::fs::read_to_string(dir.join("config.json")).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        let text = folder().and_then(|dir| std::fs::read_to_string(dir.join("config.json")).ok());
+        let mut config: Self = text.as_deref().and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+        if config.last_version.is_none() {
+            config.last_version = Some(if text.is_some() { "0" } else { env!("CARGO_PKG_VERSION") }.to_string());
+        }
+        config
     }
 
     pub fn save(&self) -> Result<(), String> {
