@@ -21,7 +21,12 @@ namespace Rulix
             public bool Fresh = true;
             public bool Seen;
             public bool Dying;
+            /// <summary>The health at the last event. Set Health moves it along, because that is neither healing nor damage.</summary>
             public float Hp;
+            /// <summary>The health that was left at the end of the last frame, for On Low Health.</summary>
+            public float Left;
+            /// <summary>How often a rule gave health. This also shows when the number stayed the same.</summary>
+            public int Given;
             /// <summary>Until this time of the engine nothing can kill the character, because a rule just saved it.</summary>
             public double SafeUntil;
         }
@@ -106,20 +111,25 @@ namespace Rulix
                     slot.Seen = false;
                     continue;
                 }
-                float before = slot.Hp;
+                // Rules can change the health again while they run below. The next frame sees that, so nothing counts twice.
+                float hp = c.hp, change = hp - slot.Hp;
                 bool wasDying = slot.Dying, isNew = slot.Fresh || !slot.Seen;
                 slot.Fresh = false;
                 slot.Seen = true;
-                slot.Hp = c.hp;
                 slot.Dying = c.dyingFrame > 0f;
+                // Slow healing is a tiny step on every frame. It adds up here until it is enough for an event.
+                bool changed = Math.Abs(change) > SmallestChange;
+                if (isNew || changed) slot.Hp = hp;
+                if (isNew || !_host.Engine.Enabled) slot.Left = hp;
                 if (!_host.Engine.Enabled) continue;
                 if (isNew)
                 {
                     if (!slot.Dying) Fire("on_spawn", c);
                     continue;
                 }
-                if (c.hp < before - SmallestChange) Hurt(c, before);
-                else if (c.hp > before + SmallestChange && !wasDying) _host.Engine.Fire("on_heal", "target", Handle(c), "amount", c.hp - before);
+                if (changed && change < 0f) Hurt(c, -change);
+                else if (changed && !wasDying) _host.Engine.Fire("on_heal", "target", Handle(c), "amount", change);
+                LookAtHealth(c, slot);
                 if (slot.Dying && !wasDying) Died(c);
             }
         }
@@ -160,25 +170,45 @@ namespace Rulix
             if (engine.Now >= slot.SafeUntil)
             {
                 if (!engine.Listens("before_death")) return amount;
-                float hp = c.hp;
+                int given = slot.Given;
                 var death = engine.Fire("before_death", "target", Handle(c), "killer", Handle(LastAttacker(c)), "x", c.loc.X, "y", c.loc.Y);
                 if (!death.Cancelled || !Alive(c)) return amount;
                 slot.SafeUntil = engine.Now + SafeSeconds;
-                // Health that the rule set or gave back stays.
-                if (c.hp != hp) return 0f;
+                // Health that the rule gave stays.
+                if (slot.Given != given) return 0f;
             }
             return Math.Max(0f, c.hp - 1f);
         }
 
-        private void Hurt(Character c, float before)
+        public void SetHealth(Character c, float hp)
         {
-            double amount = before - c.hp;
+            _slots[c.ID].Given++;
+            _slots[c.ID].Hp += hp - c.hp;
+            c.hp = hp;
+        }
+
+        public void Heal(Character c, float amount)
+        {
+            _slots[c.ID].Given++;
+            c.hp = Math.Max(c.hp, Math.Min(Api.MaxHp(c), c.hp + amount));
+        }
+
+        private void Hurt(Character c, double amount)
+        {
             var attacker = LastAttacker(c);
             Fire("on_hurt", c, "attacker", Handle(attacker), "amount", amount);
             if (attacker != null && Api.IsAnyPlayer(attacker) && c != attacker) Fire("on_deal_damage", c, "amount", amount);
-            if (!_host.Engine.Listens("hp_below")) return;
+        }
+
+        /// <summary>Starts On Low Health. This comes after the other events of the frame, so a heal that a rule takes back in part is still no loss.</summary>
+        private void LookAtHealth(Character c, Slot slot)
+        {
+            float before = slot.Left, left = c.hp;
+            if (Math.Abs(left - before) <= SmallestChange) return;
+            slot.Left = left;
+            if (left > before || !_host.Engine.Listens("hp_below")) return;
             double max = Math.Max(1.0, Api.MaxHp(c));
-            _host.Engine.Fire("hp_below", "target", Handle(c), "percent", c.hp / max * 100.0, "before", before / max * 100.0);
+            _host.Engine.Fire("hp_below", "target", Handle(c), "percent", left / max * 100.0, "before", before / max * 100.0);
         }
 
         private void Died(Character c)

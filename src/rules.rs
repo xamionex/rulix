@@ -1,7 +1,9 @@
 //! The rules of one game. The file is in the BepInEx config folder, so the mod finds it without the app.
 
+use crate::catalog::game_key;
 use crate::config::write_file;
 use crate::share::{SharedRule, same};
+use sas_parser::Game;
 use sas_ui::script::graph::{GraphScript, fill_defaults, node_for_event};
 use sas_ui::script::api;
 use serde::{Deserialize, Serialize};
@@ -109,11 +111,18 @@ impl RuleFile {
 pub struct Example {
     pub name: String,
     pub doc: String,
+    /// The part of the Examples menu it is in.
+    pub group: String,
+    /// Games it is made for. Missing means both. Effects have other numbers in each game, so rules with them come in two versions.
+    games: Option<Vec<String>>,
     pub script: GraphScript,
 }
 
-pub fn examples() -> Vec<Example> {
-    serde_json::from_str(include_str!("../examples.json")).expect("examples.json is valid")
+/// The examples for this game, in the order of the menu.
+pub fn examples(game: Game) -> Vec<Example> {
+    let mut examples: Vec<Example> = serde_json::from_str(include_str!("../examples.json")).expect("examples.json is valid");
+    examples.retain(|e| e.games.as_ref().is_none_or(|games| games.iter().any(|g| g == game_key(game))));
+    examples
 }
 
 /// A new rule starts with On Kill, the most common starter.
@@ -134,7 +143,7 @@ mod tests {
     #[test]
     fn shared_rules_are_added_once() {
         let mut file = RuleFile::default();
-        let examples = examples();
+        let examples = examples(Game::Sas1);
         file.add("Mine", examples[0].script.clone());
         file.add("Other", examples[1].script.clone());
         file.rules[0].enabled = false;

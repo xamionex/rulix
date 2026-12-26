@@ -1,12 +1,13 @@
 global using Microsoft.Xna.Framework;
+global using Microsoft.Xna.Framework.Input;
 global using ProjectTower.character;
+global using ProjectTower.config;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using HarmonyLib;
 using MapEdit;
-using Microsoft.Xna.Framework.Input;
 using MonsterEdit.monsters;
 using ProjectTower;
 using ProjectTower.audio;
@@ -14,6 +15,7 @@ using ProjectTower.character.update;
 using ProjectTower.game;
 using ProjectTower.gamestate;
 using ProjectTower.hud;
+using ProjectTower.map;
 using ProjectTower.texturesheet;
 
 namespace Rulix
@@ -23,6 +25,8 @@ namespace Rulix
     {
         public const string Game = "sas1";
         public const int BuffCount = CharBuffs.TOTAL_BUFFS;
+        public static readonly HashSet<int> Debuffs = BuffNames.Debuffs(typeof(CharBuffs));
+        private const int HumanType = 0, MonsterType = 1, MimicType = 8;
 
         private delegate int AddCharacterCall(string monster, Vector2 loc, int face, int keyIdx, int team);
         private delegate void DamageCall(CharUpdate update, Vector2 loc, float amount, int attackType);
@@ -34,6 +38,7 @@ namespace Rulix
             AccessTools.Method(typeof(CharUpdate), "Damage", new[] { typeof(Vector2), typeof(float), typeof(int) }));
         private static readonly SetBuffCall SetBuffValue = AccessTools.MethodDelegate<SetBuffCall>(
             AccessTools.Method(typeof(CharBuffs), "SetBuff", new[] { typeof(int), typeof(float), typeof(float) }));
+        private static readonly Action<Character, bool> Aggro = AccessTools.MethodDelegate<Action<Character, bool>>(AccessTools.Method(typeof(Character), "Aggro"));
 
         public static Character[] All { get { return CharMgr.character; } }
         public static bool Ready { get { return ProjectTower.gamestate.Loader.loaded && MonsterCatalog.catalog != null; } }
@@ -48,11 +53,25 @@ namespace Rulix
             }
         }
 
-        public static bool IsEnemy(Character c) { return c.playerIdx < 0 && c.team == Character.TEAM_BAD_GUYS && c.npcIdx < 0; }
+        /// <summary>Chests, sacks, switches, traps and the crows that only fly away are characters too, but no enemies. A chest that bites is one.</summary>
+        public static bool IsEnemy(Character c)
+        {
+            if (c.playerIdx > -1 || c.team != Character.TEAM_BAD_GUYS || c.npcIdx > -1 || c.monsterIdx < 0 || c.monsterIdx >= MonsterCatalog.catalog.Length) return false;
+            int type = MonsterCatalog.catalog[c.monsterIdx].type;
+            return type == HumanType || type == MonsterType || type == MimicType;
+        }
+
         public static bool IsBoss(Character c) { return c.boss && c.playerIdx < 0; }
         /// <summary>You or a friend. SaSTogether shows friends as characters without a player and marks them with this flag.</summary>
         public static bool IsAnyPlayer(Character c) { return c.playerIdx > -1 || c.flag == "#sastogether-proxy"; }
         public static int LastHitBy(Character c) { return c.lastHitBy; }
+        /// <summary>Make it look like this attacker hit last, which decides about the kill and the drops.</summary>
+        public static void Blame(Character c, Character attacker)
+        {
+            c.lastHitBy = attacker == null ? -1 : attacker.ID;
+            // The game freezes enemies until they notice someone, so they would not even die. Its own hits wake them too.
+            if (IsEnemy(c)) Aggro(c, false);
+        }
         public static bool DiesWithoutHealth(Character c) { return true; }
         public static float MaxHp(Character c) { return c.stats.GetMaxHP(); }
 
@@ -81,13 +100,13 @@ namespace Rulix
         /// <summary>The game notices empty health on its next frame and does the rest.</summary>
         public static void Kill(Character c, Character killer)
         {
-            c.lastHitBy = killer == null ? -1 : killer.ID;
+            Blame(c, killer);
             c.hp = 0f;
         }
 
         public static void Damage(Character c, float amount, Character attacker)
         {
-            if (attacker != c) c.lastHitBy = attacker == null ? -1 : attacker.ID;
+            if (attacker != c) Blame(c, attacker);
             ShowDamage(c.update, c.loc - new Vector2(0f, 60f), amount, 0);
         }
 
@@ -98,22 +117,97 @@ namespace Rulix
             c.state = Character.STATE_AIR;
         }
 
+        /// <summary>About the size of the screen around the player.</summary>
+        private static bool InSight(Character c)
+        {
+            return Player != null && Math.Abs(c.loc.X - Player.loc.X) < 1200f && Math.Abs(c.loc.Y - Player.loc.Y) < 800f;
+        }
+
+        /// <summary>A boss waits in its arena until you come in. The game lets nobody hit it before that.</summary>
+        private static bool WaitsForFight(Character c)
+        {
+            if (!c.boss) return false;
+            int arena = Player == null ? -1 : GameStateManager.GetMainPlayer().camMgr.latestArenaIdx;
+            return arena < 0 || !MapMgr.map.triggerMgr.arena[arena].bossCharIdx.Contains(c.ID);
+        }
+
+        public static bool OnGround(Character c) { return c.state == Character.STATE_GROUND; }
+
         public static void Push(Character c, Vector2 speed)
         {
+            if (WaitsForFight(c)) return;
+            if (IsEnemy(c) && !c.aggrod)
+            {
+                // Pushing everyone should not make the whole map come running.
+                if (InSight(c)) Aggro(c, false);
+                if (!c.aggrod) return;
+            }
             c.traj = speed;
-            if (speed.Y < 0f && c.state == Character.STATE_GROUND) c.state = Character.STATE_AIR;
+            if (speed.Y < 0f && OnGround(c))
+            {
+                c.state = Character.STATE_AIR;
+                // Someone who stands or runs goes right back to that speed, so players look like in a jump.
+                if (c.playerIdx > -1 && Characters.Alive(c)) c.anim.SetAnimation("fly");
+            }
+            if (!IsEnemy(c) || c.boss || OnGround(c)) return;
+            // An enemy that walks or flies goes right back to the speed it wants. The game throws them with these animations, and not everyone has the first one.
+            if (speed.X != 0f) c.face = speed.X > 0f ? 0 : 1;
+            var monster = MonsterCatalog.catalog[c.monsterIdx];
+            // Someone who just woke up is marked as flying a moment later.
+            if (monster.hover || c.state == Character.STATE_HOVER)
+            {
+                // Those who fly brake hard, so the game gives them more speed when it throws them, and bats the most.
+                c.traj *= monster.ai == 12 || monster.ai == 30 ? 3f : 1.5f;
+                c.anim.SetAnimation("hit");
+                return;
+            }
+            c.anim.SetAnimation("jhit");
+            if (c.anim.animName != "jhit") c.anim.SetAnimation("jlift");
         }
+
+        /// <summary>These count down their value in seconds. The others use it up as health, stamina or strength.</summary>
+        private static readonly int[] TimedBuffs =
+        {
+            CharBuffs.CHAR_BUFF_LIGHT, CharBuffs.CHAR_BUFF_UPSIDE_DOWN, CharBuffs.CHAR_BUFF_ALL, CharBuffs.CHAR_BUFF_VISION, CharBuffs.CHAR_BUFF_TORCH, CharBuffs.CHAR_BUFF_WILL,
+            CharBuffs.CHAR_BUFF_PHYS_DEF, CharBuffs.CHAR_BUFF_MAG_DEF, CharBuffs.CHAR_BUFF_MAG_ATK, CharBuffs.CHAR_DEBUFF_BLOODIED, CharBuffs.CHAR_BUFF_FOCUS,
+        };
+
+        /// <summary>Poison and drunkenness only start after several doses. This is more than anyone can resist, so one Give Effect is enough.</summary>
+        private const float FullDose = 1000f;
 
         public static void SetBuff(Character c, int buff, float power, float seconds)
         {
-            SetBuffValue(c.buffs, buff, power, 1f);
-            // Buffs from 14 on count down their value in seconds.
-            if (buff >= CharBuffs.CHAR_BUFF_LIGHT) SetBuffValue(c.buffs, buff, seconds, 1f);
+            SetBuffValue(c.buffs, buff, TimedBuffs.Contains(buff) ? seconds : power, FullDose);
+            if (buff == CharBuffs.CHAR_BUFF_UPSIDE_DOWN) CountDown(c.buffs, buff);
+        }
+
+        /// <summary>In the game this effect stays until something ends it. With a speed it counts down on its own, like poison does.</summary>
+        private static void CountDown(CharBuffs buffs, int buff)
+        {
+            var all = Traverse.Create(buffs).Field("charbuffs").GetValue<Array>();
+            var entry = all.GetValue(buff);
+            Traverse.Create(entry).Field("dps").SetValue(1f);
+            all.SetValue(entry, buff);
         }
 
         public static void PlaySound(string name) { Sound.PlaySnd(name); }
 
-        public static bool KeyDown(string key) { return Enum.TryParse(key, true, out Keys k) && GameStateManager.activeFocus && Keyboard.GetState().IsKeyDown(k); }
+        public static bool HasFocus { get { return GameStateManager.activeFocus; } }
+
+        /// <summary>The controller of the main player, with nothing pressed when there is none.</summary>
+        public static GamePadState Pad
+        {
+            get
+            {
+                int index = Player == null ? -1 : GameStateManager.GetMainPlayer().gamepadIdx;
+                // When both players of a local co-op have the same one, it belongs to the second.
+                return index < 0 || GameStateManager.IsGamepadUsedByCoopPlayer(0, index) ? default(GamePadState) : GamePad.GetState((PlayerIndex)index, GamePadDeadZone.None);
+            }
+        }
+
+        /// <summary>The keys of the main player, as set in the options.</summary>
+        public static InputMapping[] Controls { get { return InputMgr.inputProfile[0].inputMapping; } }
+        public static string ControlName(string name) { return name; }
 
         /// <summary>Why rules have to stay off right now, or null.</summary>
         public static string PauseReason() { return null; }

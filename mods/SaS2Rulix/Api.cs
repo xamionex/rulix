@@ -1,5 +1,6 @@
 global using Common;
 global using ProjectMage.character;
+global using ProjectMage.config;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -24,7 +25,9 @@ namespace Rulix
     {
         public const string Game = "sas2";
         public const int BuffCount = CharBuffs.TOTAL_BUFFS;
+        public static readonly HashSet<int> Debuffs = BuffNames.Debuffs(typeof(CharBuffs));
         private const int MonsterType = 1;
+        private const string FlyingAnim = "fly", ThrownAnim = "jlift", BeatenAnim = "subdued";
 
         private delegate void PlaySoundCall(int bank, string sound, Vector2 loc, bool onGamePad, int gamePadIdx);
 
@@ -32,7 +35,9 @@ namespace Rulix
             AccessTools.Method(typeof(Sound), "PlaySnd", new[] { typeof(int), typeof(string), typeof(Vector2), typeof(bool), typeof(int) }));
         private static readonly Action<CharAnim, string, bool, bool> SetAnim = AccessTools.MethodDelegate<Action<CharAnim, string, bool, bool>>(
             AccessTools.Method(typeof(CharAnim), "SetAnim", new[] { typeof(string), typeof(bool), typeof(bool) }));
+        private static readonly Func<CharAnim, string, int> CheckAnim = AccessTools.MethodDelegate<Func<CharAnim, string, int>>(AccessTools.Method(typeof(CharAnim), "CheckAnim", new[] { typeof(string) }));
         private static readonly Func<bool> InColosseum = AccessTools.MethodDelegate<Func<bool>>(AccessTools.PropertyGetter(typeof(ColosseumMgr), "IsActive"));
+        private static readonly Func<int, int, bool> UsedByCoopPlayer = AccessTools.MethodDelegate<Func<int, int, bool>>(AccessTools.Method(typeof(GameStateManager), "IsGamepadUsedByCoopPlayer"));
 
         public static Character[] All { get { return CharMgr.character; } }
         public static bool Ready { get { return ProjectMage.loader.Loader.isLoadComplete; } }
@@ -69,6 +74,13 @@ namespace Rulix
         /// <summary>The game only remembers hits by players in lastHitBy, so hits by monsters are kept here, with the lastHitBy of that moment.</summary>
         public static void NoteHit(Character c, Character attacker) { HitBy[c.ID] = new KeyValuePair<int, int>(attacker == null ? -1 : attacker.ID, c.lastHitBy); }
         public static void ForgetHits(Character c) { HitBy.Remove(c.ID); }
+        /// <summary>Make it look like this attacker hit last, which decides about the kill and the drops.</summary>
+        public static void Blame(Character c, Character attacker)
+        {
+            c.lastHitBy = attacker == null ? -1 : attacker.ID;
+            NoteHit(c, attacker);
+        }
+
         public static int LastHitBy(Character c) { return HitBy.TryGetValue(c.ID, out var hit) && hit.Value == c.lastHitBy ? hit.Key : c.lastHitBy; }
 
         public static float MaxHp(Character c) { return c.stats.GetMaxHP(); }
@@ -109,26 +121,21 @@ namespace Rulix
             if (ground - c.loc.Y > 30f && c.anim.animName == "idle")
             {
                 c.state = Character.STATE_AIRBORNE;
-                SetAnim(c.anim, "fly", false, true);
+                SetAnim(c.anim, FlyingAnim, false, true);
             }
             else c.loc.Y = ground;
         }
 
         public static void Kill(Character c, Character killer)
         {
-            c.lastHitBy = killer == null ? -1 : killer.ID;
-            NoteHit(c, killer);
+            Blame(c, killer);
             c.hp = 0f;
             HitManager.DoDeath(c, killer);
         }
 
         public static void Damage(Character c, float amount, Character attacker)
         {
-            if (attacker != c)
-            {
-                c.lastHitBy = attacker == null ? -1 : attacker.ID;
-                NoteHit(c, attacker);
-            }
+            if (attacker != c) Blame(c, attacker);
             HitManager.DealDamage(c, amount);
             if (c.hp <= 0f && c.dyingFrame <= 0f) HitManager.DoDeath(c, attacker);
         }
@@ -140,20 +147,68 @@ namespace Rulix
             c.state = Character.STATE_AIRBORNE;
         }
 
-        public static void Push(Character c, Vector2 speed)
+        /// <summary>A boss waits in its arena until you come in. The game lets nobody hit it before that.</summary>
+        private static bool WaitsForFight(Character c)
         {
-            c.traj = speed;
-            if (speed.Y < 0f && c.state == Character.STATE_GROUNDED) c.state = Character.STATE_AIRBORNE;
+            var arenas = GameSessionMgr.gameSession.mapMgr.arenas;
+            int arena = c.boss ? arenas.GetArenaIdx(c) : -1;
+            return arena > -1 && arenas.active != arena;
         }
 
-        public static void SetBuff(Character c, int buff, float power, float seconds) { c.buffs.SetBuff(buff, power, seconds); }
+        public static bool OnGround(Character c) { return c.state == Character.STATE_GROUNDED; }
+
+        public static void Push(Character c, Vector2 speed)
+        {
+            // Someone who is beaten waits to be devoured. A throw would end that.
+            if (WaitsForFight(c) || c.anim.animName == BeatenAnim) return;
+            c.traj = speed;
+            if (speed.Y < 0f && OnGround(c))
+            {
+                c.state = Character.STATE_AIRBORNE;
+                // Someone who stands or runs goes right back to that speed, so players look like in a jump.
+                if (c.playerIdx > -1 && Characters.Alive(c)) SetAnim(c.anim, FlyingAnim, false, true);
+            }
+            if (!IsEnemy(c) || IsBoss(c)) return;
+            if (c.state == Character.STATE_HOVER)
+            {
+                // Those who fly have a speed of their own and always head for a place.
+                c.hoverTraj = speed;
+                c.hoverTarg = c.loc + speed;
+            }
+            else if (c.state == Character.STATE_AIRBORNE && CheckAnim(c.anim, ThrownAnim) >= 0)
+            {
+                // An enemy that walks goes right back to its walking speed, so it needs the animation that the game uses to throw them.
+                if (speed.X != 0f) c.face = speed.X > 0f ? 0 : 1;
+                SetAnim(c.anim, ThrownAnim, false, true);
+            }
+        }
+
+        /// <summary>Some effects, like poison and frost, only start after several hits. This is more than anyone can resist, so one Give Effect is enough.</summary>
+        private const float FullBuild = 1000f;
+
+        public static void SetBuff(Character c, int buff, float power, float seconds)
+        {
+            c.buffs.SetBuff(buff, power, seconds, c.buffs.buff[buff].threshhold ? FullBuild : 0f);
+        }
 
         public static void PlaySound(string name) { PlaySnd(Sound.sfxIdx, name, Player.loc, false, -1); }
 
-        public static bool KeyDown(string key)
+        public static bool HasFocus { get { return Game1.Instance.IsActive; } }
+
+        /// <summary>The controller of the first player, with nothing pressed when there is none.</summary>
+        public static GamePadState Pad
         {
-            return Enum.TryParse(key, true, out Keys k) && Game1.Instance.IsActive && Keyboard.GetState().IsKeyDown(k);
+            get
+            {
+                int index = PlayerMgr.player[0].inputProfile.gamepadIdx;
+                return index < 0 || UsedByCoopPlayer(0, index) ? default(GamePadState) : GlobalInputMgr.gps[index];
+            }
         }
+
+        /// <summary>The keys of the first player, as set in the options.</summary>
+        public static InputMapping[] Controls { get { return PlayerMgr.player[0].inputProfile.inputMapping; } }
+        /// <summary>The game still uses the name from Salt and Sanctuary for this one.</summary>
+        public static string ControlName(string name) { return name == "switch_loadout" ? "ranged" : name; }
 
         /// <summary>Why rules have to stay off right now, or null.</summary>
         public static string PauseReason()

@@ -141,6 +141,7 @@ pub fn use_game(game: Game) {
     set_who(&[]);
     set_any_item(&[]);
     set_choices("key", keys());
+    set_choices("button", buttons());
 }
 
 /// "Who" settings take a group or one kind of monster.
@@ -174,7 +175,8 @@ fn keys() -> Vec<Choice> {
     let function = (1..=12).map(|n| (format!("F{n}"), format!("F{n}")));
     let named = ["Space", "Enter", "Tab", "LeftShift", "LeftControl", "LeftAlt", "Up", "Down", "Left", "Right"];
     let named = named.map(|n| (n.to_string(), n.to_string()));
-    letters
+    let none = std::iter::once(("none".to_string(), "None".to_string()));
+    none.chain(letters)
         .chain(digits)
         .chain(function)
         .chain(numpad)
@@ -186,14 +188,68 @@ fn keys() -> Vec<Choice> {
         .collect()
 }
 
+/// Controller buttons with the names of both big controllers. The sticks come first, because the games use them the least.
+fn buttons() -> Vec<Choice> {
+    let buttons = [
+        ("none", "None"),
+        ("R3", "R3, press the right stick"),
+        ("L3", "L3, press the left stick"),
+        ("L3+R3", "L3 and R3 together"),
+        ("A", "A or Cross"),
+        ("B", "B or Circle"),
+        ("X", "X or Square"),
+        ("Y", "Y or Triangle"),
+        ("LB", "LB or L1"),
+        ("RB", "RB or R1"),
+        ("LT", "LT or L2"),
+        ("RT", "RT or R2"),
+        ("Start", "Start or Options"),
+        ("Back", "Back or Share"),
+        ("Up", "D-pad up"),
+        ("Down", "D-pad down"),
+        ("Left", "D-pad left"),
+        ("Right", "D-pad right"),
+    ];
+    let choice = |(value, label): (&str, &str)| Choice {
+        value: text_literal(value),
+        label: label.to_string(),
+    };
+    buttons.map(choice).into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::UsedKeys;
+    use crate::rules::{RuleFile, examples};
     use sas_ui::script::ast::Expr;
     use sas_ui::script::graph::{GraphScript, fill_defaults, node_for_event};
     use sas_ui::script::graph_validate::validate_graph_script;
     use sas_ui::script::{api, parse_expr_text};
     use std::collections::{BTreeMap, HashSet};
+
+    /// A new node doesn't have its settings written down yet, but the game starts it with the default key.
+    fn default_keys_are_compared() {
+        let mut file = RuleFile::default();
+        for name in ["One", "Two"] {
+            let mut script = GraphScript::default();
+            script.graph.add_node(node_for_event(api::event_def("key_pressed").unwrap()));
+            file.add(name, script);
+        }
+        assert_eq!(UsedKeys::default().conflicts(&file.rules[0], &file.rules), ["Key K also starts the rule Two."]);
+    }
+
+    /// The mod only knows these names.
+    fn examples_use_keys_from_the_lists(game: Game) {
+        for example in examples(game) {
+            for node in example.script.graph.nodes.values().filter(|n| n.event_name() == Some("key_pressed")) {
+                for (port, ty) in [("arg0", "key"), ("arg1", "button")] {
+                    let Expr::Str { value } = &node.inputs[port] else { panic!("{}: {ty} is not a fixed text", example.name) };
+                    assert!(api::choices(ty).unwrap().iter().any(|c| c.value == text_literal(value)), "{}: there is no {ty} {value}", example.name);
+                }
+            }
+        }
+    }
 
     /// One test, because the active catalog is shared by the whole process.
     #[test]
@@ -226,7 +282,16 @@ mod tests {
                 assert_eq!(old.graph.nodes[&id].inputs["arg0"], Expr::Str { value: "boss".to_string() });
                 assert_eq!(old.graph.nodes[&id].inputs["arg1"], Expr::Bool { value: online });
             }
-            let examples = crate::rules::examples().into_iter().map(|e| (e.name, e.script));
+            // And rules from before there were controller buttons don't get one.
+            let mut key = node_for_event(api::event_def("key_pressed").unwrap());
+            key.inputs.insert("arg0".to_string(), Expr::Str { value: "G".to_string() });
+            old.graph = Default::default();
+            let id = old.graph.add_node(key);
+            fill_defaults(&mut old);
+            assert_eq!(old.graph.nodes[&id].inputs["arg1"], Expr::Str { value: "none".to_string() });
+            default_keys_are_compared();
+            examples_use_keys_from_the_lists(game);
+            let examples = examples(game).into_iter().map(|e| (e.name, e.script));
             for (name, script) in fixtures.clone().into_iter().chain(examples) {
                 let errors = validate_graph_script(&script);
                 assert!(errors.is_empty(), "{name}: {errors:?}");

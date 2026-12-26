@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+- Add 22 examples and sort the menu into groups. There are new attacks, challenges and ways to get salt, a radar, a boss timer, and rules with effects like poison and fire
+- On Key Press also works with controller buttons, and with combos like L3+R3 or Shift+T
+- Show a warning when the game, another mod or another rule already uses a key or button
+- The example Swap places uses H or L3+R3 instead of G, because G is for gestures in Salt and Sacrifice
+- The example They come back leaves bosses alone, and Second chance and Second wind also help a second player at the same PC
+- Push also works to the side, for you and for enemies
+- Kill, Damage and Push also work on enemies in Salt and Sanctuary that did not notice you yet
+- Chests, switches and traps in Salt and Sanctuary don't count as enemies any more
+- Give Effect starts poison, frost and similar effects right away, and an enemy that dies from them is your kill
+- The effect Upside Down in Salt and Sanctuary ends after the seconds you set
+- Small amounts of salt and money add up instead of getting lost
+- Set Health doesn't count as healing or damage any more
+- On Heal also starts for very slow healing
+
 ## 0.3.1
 - Add a macOS version of the app, for Salt and Sanctuary
 

@@ -137,7 +137,7 @@ mod tests {
 
     fn file() -> RuleFile {
         let mut file = RuleFile::default();
-        for example in examples() {
+        for example in examples(Game::Sas2) {
             file.add(&example.name, example.script);
         }
         file

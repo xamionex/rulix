@@ -10,6 +10,7 @@ namespace Rulix
     internal sealed class GameHost : IRuleHost
     {
         private const double ReportSeconds = 0.1;
+        private const double KeyCheckSeconds = 3.0;
         private const int MaxMessages = 6;
 
         public static GameHost Instance;
@@ -26,6 +27,12 @@ namespace Rulix
         private Online _online;
         private double _nextOnline;
         private readonly string _rulesFile;
+        private readonly string _keysFile;
+        private readonly UsedKeys _usedKeys;
+        private Dictionary<string, object> _keysMessage;
+        private string _sentKeys;
+        private string _keyProblem;
+        private double _nextKeyCheck;
         private readonly List<KeyValuePair<string, double>> _messages = new List<KeyValuePair<string, double>>();
         private bool _inWorld;
         private bool _wantsChoices;
@@ -47,6 +54,8 @@ namespace Rulix
             _harmony = harmony;
             Directory.CreateDirectory(folder);
             _rulesFile = Path.Combine(folder, "rules.json");
+            _keysFile = Path.Combine(folder, "keys.json");
+            _usedKeys = new UsedKeys(log);
             Engine = new Engine(NodeList.Embedded(Api.Game), this);
             Characters = new Characters(this);
             Progress = new Progress(Engine);
@@ -100,9 +109,11 @@ namespace Rulix
             if (_inWorld && !Api.InWorld) LeaveWorld();
             UpdatePanicKey();
             UpdateOnline();
+            if (Api.Ready) UpdateUsedKeys();
             if (_wantsChoices && Api.Ready)
             {
                 _wantsChoices = false;
+                if (_keysMessage != null) Link.Send(_keysMessage);
                 foreach (var pair in Api.Choices())
                     Link.Send(JsonWriter.Obj("type", "choices", "of", pair.Key, "choices",
                         pair.Value.Select(c => new[] { c.Key, c.Value }).ToArray()));
@@ -180,9 +191,44 @@ namespace Rulix
             _online.Update(RealTime, Engine.Fingerprint, Engine.Rules.Any(r => r.Enabled), SwitchedOn);
         }
 
+        /// <summary>Tells the app which keys are taken. The file is for when the game is closed.</summary>
+        private void UpdateUsedKeys()
+        {
+            if (RealTime < _nextKeyCheck) return;
+            _nextKeyCheck = RealTime + KeyCheckSeconds;
+            List<KeyUse> used;
+            try
+            {
+                used = _usedKeys.Find();
+            }
+            catch (Exception e)
+            {
+                // This is only for warnings, so a mod with strange settings must not switch the rules off.
+                if (e.Message != _keyProblem) _log("Could not look for used keys: " + e.Message);
+                _keyProblem = e.Message;
+                return;
+            }
+            var message = JsonWriter.Obj("type", "keys", "used", used.Select(u => JsonWriter.Obj("key", u.Key, "button", u.Button, "what", u.What, "by", u.By)).ToArray());
+            var text = JsonWriter.Write(message);
+            if (text == _sentKeys) return;
+            _sentKeys = text;
+            _keysMessage = message;
+            _keys.SetOthers(used.Select(u => u.Key));
+            _buttons.SetOthers(used.Select(u => u.Button));
+            Link.Send(message);
+            try
+            {
+                File.WriteAllText(_keysFile, text);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                _log("Could not save the used keys: " + e.Message);
+            }
+        }
+
         private void UpdatePanicKey()
         {
-            bool held = Api.KeyDown(PanicKey);
+            bool held = Inputs.IsKey(PanicKey) && Inputs.KeyDown(PanicKey);
             if (held && !_panicHeld) Switch(!SwitchedOn);
             _panicHeld = held;
         }
@@ -253,7 +299,12 @@ namespace Rulix
                         var wanted = settings[0].AsString();
                         return wanted == "anything" || wanted == context.Values["item"].AsString();
                     }
-                case "key_pressed": return _keys.Pressed(settings[0].AsString());
+                case "key_pressed":
+                    {
+                        // Both have to be asked for on every frame. Rules from before there were buttons only have a key.
+                        bool key = _keys.Pressed(settings[0].AsString());
+                        return settings.Length > 1 && _buttons.Pressed(settings[1].AsString()) || key;
+                    }
                 case "hp_below":
                     {
                         // The values of the crossing are only known here, because every node has its own limit.
@@ -285,27 +336,20 @@ namespace Rulix
             return online || Characters.HitByYou(Characters.Find(context.Values["target"]));
         }
 
-        private readonly KeyTracker _keys = new KeyTracker();
-
-        /// <summary>Key events are looked up per node, so only the keys that rules use are read.</summary>
-        private sealed class KeyTracker
-        {
-            public HashSet<string> Before = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            public HashSet<string> Now = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            public bool Pressed(string key)
-            {
-                if (!Api.KeyDown(key)) return false;
-                Now.Add(key);
-                return !Before.Contains(key);
-            }
-        }
+        private readonly KeyTracker _keys = new KeyTracker(Inputs.KeyDown);
+        private readonly KeyTracker _buttons = new KeyTracker(Inputs.ButtonDown);
 
         public void UpdateKeys()
         {
-            if (!Engine.Listens("key_pressed")) return;
-            _keys.Before = _keys.Now;
-            _keys.Now = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Without focus every key looks like it was let go, so Alt+Tab would start a rule that waits for that.
+            if (!Engine.Listens("key_pressed") || !Api.HasFocus)
+            {
+                _keys.Reset();
+                _buttons.Reset();
+                return;
+            }
+            _keys.Update();
+            _buttons.Update();
             Engine.Fire("key_pressed");
         }
     }

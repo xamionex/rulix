@@ -2,6 +2,7 @@
 
 use crate::catalog;
 use crate::config::Config;
+use crate::keys::UsedKeys;
 use crate::link::{Link, LinkEvent};
 use crate::mods::{self, ModState};
 use crate::rules::{Example, Rule, RuleFile, examples, mod_folder, starter_script};
@@ -63,6 +64,8 @@ pub struct RulixApp {
     pasted: Option<String>,
     save_at: Option<f64>,
     examples: Vec<Example>,
+    /// Keys of the game and of other mods, to warn about rules that use the same ones.
+    used_keys: UsedKeys,
     confirm_delete: Option<String>,
     theme: Theme,
     theme_open: bool,
@@ -101,7 +104,8 @@ impl RulixApp {
             note: None,
             pasted: None,
             save_at: None,
-            examples: examples(),
+            examples: Vec::new(),
+            used_keys: UsedKeys::default(),
             confirm_delete: None,
             theme_open: false,
             theme_editor: ThemeEditorState::default(),
@@ -121,8 +125,11 @@ impl RulixApp {
         self.live.clear();
         self.broken = None;
         self.rules = RuleFile::default();
+        self.examples = examples(game);
+        self.used_keys = UsedKeys::default();
         self.check_mods();
         if let Some(folder) = self.config.game_folder(game) {
+            self.used_keys = UsedKeys::load(folder);
             match RuleFile::load(folder) {
                 Ok(rules) => {
                     // Settings that nodes got since then are written out, or a friend with the same rules would not match.
@@ -275,6 +282,7 @@ impl RulixApp {
                 }
                 set_choices(&kind, choices);
             }
+            Some("keys") => self.used_keys = serde_json::from_value(message.clone()).unwrap_or_default(),
             Some("log") => {
                 self.log.push_back(text(&message["text"]));
                 if self.log.len() > MAX_LOG {
@@ -394,10 +402,14 @@ impl RulixApp {
                 self.changed(ui.ctx());
             }
             ui.menu_button("Examples", |ui| {
-                for example in &self.examples {
-                    if ui.button(&example.name).on_hover_text(&example.doc).clicked() {
-                        added = Some(example.clone());
-                    }
+                for group in self.examples.chunk_by(|a, b| a.group == b.group) {
+                    ui.menu_button(&group[0].group, |ui| {
+                        for example in group {
+                            if ui.button(&example.name).on_hover_text(&example.doc).clicked() {
+                                added = Some(example.clone());
+                            }
+                        }
+                    });
                 }
             });
             ui.menu_button("Share", |ui| {
@@ -426,10 +438,16 @@ impl RulixApp {
             self.select(Some(id));
             self.changed(ui.ctx());
         }
+        for line in self.used_keys.switch_conflicts(mods::mod_name(self.game)) {
+            ui.colored_label(ui.visuals().warn_fg_color, format!("Switching all rules: {line}"))
+                .on_hover_text(format!("To use another key, change SwitchKey in BepInEx/config/amione.{}.cfg", mods::mod_name(self.game)));
+        }
+        let rules = &self.rules.rules;
+        let conflicts: Vec<_> = rules.iter().map(|r| if r.enabled { self.used_keys.conflicts(r, rules) } else { Vec::new() }).collect();
         let mut changed = false;
         let mut select = None;
         egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-            for rule in &mut self.rules.rules {
+            for (rule, conflicts) in self.rules.rules.iter_mut().zip(&conflicts) {
                 ui.horizontal(|ui| {
                     changed |= ui.checkbox(&mut rule.enabled, "").on_hover_text("Run this rule").changed();
                     let selected = self.selected.as_ref() == Some(&rule.id);
@@ -437,10 +455,13 @@ impl RulixApp {
                     let mut name = RichText::new(&rule.name);
                     if problem.is_some() {
                         name = name.color(ui.visuals().error_fg_color);
+                    } else if !conflicts.is_empty() {
+                        name = name.color(ui.visuals().warn_fg_color);
                     }
                     let mut label = ui.selectable_label(selected, name);
-                    if let Some(problem) = problem {
-                        label = label.on_hover_text(problem);
+                    let notes: Vec<_> = problem.into_iter().chain(conflicts.iter().cloned()).collect();
+                    if !notes.is_empty() {
+                        label = label.on_hover_text(notes.join("\n"));
                     }
                     if label.clicked() && !selected {
                         select = Some(rule.id.clone());
@@ -553,6 +574,9 @@ impl RulixApp {
         if ui.text_edit_singleline(&mut rule.name).changed() {
             rule.script.name = rule.name.clone();
             self.changed(ui.ctx());
+        }
+        for line in self.used_keys.conflicts(&self.rules.rules[index], &self.rules.rules) {
+            ui.colored_label(ui.visuals().warn_fg_color, line);
         }
         ui.horizontal(|ui| {
             let can_test = self.state.in_world && self.state.on;

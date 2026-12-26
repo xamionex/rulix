@@ -8,6 +8,8 @@ namespace Rulix
     {
         private const double MaxSpeed = 10000;
         private const float MostItems = 999;
+        /// <summary>The upward speed for a push to the side. The games throw like that too.</summary>
+        private const double Hop = 200;
 
         public static void Register(GameHost host)
         {
@@ -62,26 +64,33 @@ namespace Rulix
             });
             Do("heal", (c, a) =>
             {
-                if (Characters.Alive(c)) c.hp = Math.Max(c.hp, Math.Min(Api.MaxHp(c), c.hp + Math.Max(0f, Finite(a[1]))));
+                var amount = Finite(a[1]);
+                if (amount > 0f && Characters.Alive(c)) characters.Heal(c, amount);
             });
             Do("set_hp", (c, a) =>
             {
                 if (!Characters.Alive(c)) return;
                 var hp = Finite(a[1]);
                 if (hp <= 0f) Api.Kill(c, Api.Player);
-                else c.hp = Math.Min(Api.MaxHp(c), hp);
+                else characters.SetHealth(c, Math.Min(Api.MaxHp(c), hp));
             });
             Do("teleport", (c, a) => Api.Teleport(c, Place(a[1], a[2])));
             Do("push", (c, a) =>
             {
                 double angle = Finite(a[1]) * Math.PI / 180.0, speed = Math.Max(-MaxSpeed, Math.Min(MaxSpeed, Finite(a[2])));
-                Api.Push(c, new Vector2((float)(Math.Cos(angle) * speed), (float)(Math.Sin(angle) * speed)));
+                // Straight up has a tiny rest to the side, and that would turn everyone around.
+                double x = Math.Round(Math.Cos(angle) * speed, 2), y = Math.Round(Math.Sin(angle) * speed, 2);
+                // Those who stand on the ground need a small hop to go sideways, or their feet stop them right away.
+                if (Api.OnGround(c)) y = Math.Min(y, -Math.Min(Hop, Math.Abs(x)));
+                Api.Push(c, new Vector2((float)x, (float)y));
             });
             Do("set_buff", (c, a) =>
             {
                 int buff = (int)Finite(a[1]);
                 if (buff < 0 || buff >= Api.BuffCount) throw new RuleException("there is no effect " + buff);
                 Api.SetBuff(c, buff, Finite(a[2]), Finite(a[3]));
+                // Like with the Damage node, it is your kill when an enemy dies from this.
+                if (Api.IsEnemy(c) && Api.Debuffs.Contains(buff)) Api.Blame(c, Api.Player);
             });
 
             engine.Handle("player", (a, e) => characters.Handle(Api.Player));
@@ -124,16 +133,26 @@ namespace Rulix
             });
             engine.Handle("item_count", (a, e) => Items.Bag().TryGetValue(Item(a[0]), out int count) ? count : 0);
             engine.Handle("item_title", (a, e) => Items.Title(Item(a[0])));
+            // The games only have whole numbers of these. The rest waits for the next change, or many small amounts would add up to nothing.
+            double salt = 0, money = 0;
+            double Whole(ref double rest, Val amount)
+            {
+                rest += Finite(amount);
+                double whole = Math.Truncate(rest);
+                rest -= whole;
+                return whole;
+            }
+
             engine.Handle("give_salt", (a, e) =>
             {
-                var amount = Finite(a[0]);
+                var amount = Whole(ref salt, a[0]);
                 host.Progress.ByRule(() => Items.ChangeSalt(amount));
                 return null;
             });
             engine.Handle("salt", (a, e) => Items.Salt);
             engine.Handle("give_money", (a, e) =>
             {
-                var amount = Finite(a[0]);
+                var amount = Whole(ref money, a[0]);
                 host.Progress.ByRule(() => Items.ChangeMoney(amount));
                 return null;
             });

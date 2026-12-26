@@ -27,7 +27,7 @@ fn dll(game: Game) -> &'static [u8] {
     }
 }
 
-fn mod_name(game: Game) -> &'static str {
+pub fn mod_name(game: Game) -> &'static str {
     match game {
         Game::Sas1 => "SaS1Rulix",
         Game::Sas2 => "SaS2Rulix",

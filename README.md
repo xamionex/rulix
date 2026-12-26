@@ -21,7 +21,8 @@ After an update it shows what changed, and the Changelog button at the top shows
 
 - The Rulix app is where you make rules. It finds your games by itself.
 - A small BepInEx mod in each game (SaS1Rulix or SaS2Rulix) runs the rules. Changes in the app reach the running game right away.
-- The Examples menu has ready-made rules to start from, like Second chance or Double salt.
+- The Examples menu has about 30 ready-made rules to start from, like Second chance, Explosive kills or Double salt.
+- On Key Press takes keys, controller buttons and combos like L3+R3. The app warns you when the game, another mod or another rule already uses them.
 - Before Damage and Before Death start before it happens, so a rule can change the damage or cancel it.
 - Nodes light up when they run, and mistakes are marked on the node that has them.
 - Rules are saved in `BepInEx/config/Rulix/rules.json` and also work without the app.

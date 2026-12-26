@@ -3,6 +3,7 @@
 mod app;
 mod catalog;
 mod config;
+mod keys;
 mod link;
 mod mods;
 mod rules;

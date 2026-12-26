@@ -18,5 +18,11 @@ namespace Rulix
                     CultureInfo.InvariantCulture.TextInfo.ToTitleCase(f.Name.Substring(f.Prefix.Length).Replace('_', ' ').ToLowerInvariant())))
                 .ToArray();
         }
+
+        /// <summary>The effects that the game calls debuffs.</summary>
+        public static HashSet<int> Debuffs(Type type)
+        {
+            return new HashSet<int>(type.GetFields().Where(f => f.IsLiteral && f.Name.Contains("DEBUFF_")).Select(f => (int)f.GetRawConstantValue()));
+        }
     }
 }

@@ -224,14 +224,57 @@ void Frames(Engine engine, int count) { for (int i = 0; i < count; i++) engine.U
     Frames(engine, 3);
     Check(host.Logged.Any(l => l.Contains("too late")), "after a wait it is too late");
 }
-foreach (var game in new[] { "sas1", "sas2" })
 {
-    var host = new Host();
-    var engine = new Engine(NodeList.Embedded(game), host);
-    var examples = MiniJson.AsArray(MiniJson.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(fixturePath), "../examples.json"))));
-    engine.Load(JsonWriter.Write(JsonWriter.Obj("rules", examples.Select((e, i) => JsonWriter.Obj("id", "e" + i, "name", "e" + i, "enabled", true, "script", MiniJson.Field(MiniJson.AsObject(e), "script"))).ToArray())));
-    Check(engine.Rules.Count == examples.Count && host.Logged.Count == 0, "the examples load in " + game + ": " + string.Join("|", host.Logged));
+    var down = new string[0];
+    var buttons = new KeyTracker(name => name != "typo" ? down.Contains(name) : throw new RuleException("there is no button called 'typo'"));
+    // One frame with these buttons held. The answer is what started in it.
+    string Frame(string held, params string[] combos)
+    {
+        down = held.Split(',');
+        buttons.Update();
+        return string.Join("|", combos.Where(c => buttons.Pressed(c)).ToArray());
+    }
+    string Hold(string[] combos, params string[] frames) { return string.Join(",", frames.Select(f => Frame(f, combos)).ToArray()); }
+
+    Equal(",,R3,,", Hold(new[] { "R3" }, "R3", "", "R3", "R3", ""), "a button starts once when it goes down, but not when it was held before");
+    var sticks = new[] { "L3", "R3", "L3+R3" };
+    Equal(",,L3,,,R3", Hold(sticks, "", "L3", "", "", "R3", ""), "a button that is part of a combo starts when it is let go");
+    Equal(",,L3+R3,,", Hold(sticks, "", "L3", "L3,R3", "R3", ""), "but not when it became the combo");
+    Equal(",L3+R3,", Hold(sticks, "", "R3,L3", ""), "also when both go down in the same frame");
+    Equal(",,L3+R3,,L3+R3,,", Hold(sticks, "", "L3", "L3,R3", "L3", "L3,R3", "", ""), "the combo starts again when one of its buttons is pressed again");
+    buttons.SetOthers(new[] { "Shift+T", "", "M" });
+    Equal(",,,,T", Hold(new[] { "T" }, "", "Shift,T", "", "T", ""), "a combo of another mod counts too");
+    Equal(",M", Hold(new[] { "M" }, "", "M"), "the same key in another mod changes nothing");
+    Equal(",,,LeftShift", Hold(new[] { "LeftShift" }, "", "LeftShift,Shift", "LeftShift,Shift", ""), "Shift+T has the left Shift key in it");
+    Equal(",,", Hold(new[] { "LeftShift" }, "", "LeftShift,Shift", "LeftShift,Shift,T"), "so pressing it is not a press of that key");
+    Equal(",,D1", Hold(new[] { "D1", "Shift+1" }, "", "D1,1", ""), "the number keys have two names");
+    Equal(",", Hold(new[] { "none", "", " + " }, "", "none"), "nothing never starts");
+    buttons.Reset();
+    Equal(",", Hold(new[] { "R3" }, "R3", "R3"), "after a break held buttons are not a press");
+    try
+    {
+        Frame("", "R3+typo");
+        Check(false, "a name that does not exist is a mistake");
+    }
+    catch (RuleException) { }
 }
+{
+    var names = new[] { "LeftShift", "LeftControl", "T", "F3", "F4", "F9", "M", "Left" };
+    string Keys(string value, bool aboutKeys)
+    {
+        var use = KeySetting.Parse(value, aboutKeys, names.Contains, code => code == -28 ? "L3" : code == -17 ? "Y" : null);
+        return use == null ? "no keys" : use.Key + "/" + use.Button;
+    }
+    Equal("Shift+T/L3+Y", Keys("LeftShift|T|-28|-17|1", false), "a combo for the keyboard and one for the controller");
+    Equal("F9/", Keys("None|F9|0|0", false), "the last part can be missing");
+    Equal("/", Keys("None|F3|-28|-17|0", true), "switched off");
+    Equal("F4/", Keys("F4", true), "one key");
+    Equal("LeftControl+M/", Keys("LeftControl + M", true), "two keys");
+    Equal("no keys", Keys("Left", false), "a word that only happens to be a key");
+    Equal("no keys", Keys("Shared", true), "a word that is no key");
+    Equal("no keys", Keys("p0:0=-2|0", true), "another list with lines");
+}
+new ExampleTests(Path.Combine(Path.GetDirectoryName(fixturePath), "../examples.json"), Equal).Run();
 {
     var file = Path.GetTempFileName();
     var link = new LiveLink(file, Console.WriteLine);
