@@ -48,7 +48,7 @@ jobs:
           key: ${{ matrix.target }}
 
       - name: Test the app
-        run: cargo test --locked
+        run: cargo test
 
       - name: Test the rule engine
         run: dotnet run --project mods/tests
@@ -77,7 +77,7 @@ jobs:
           for version in github nexus; do
             features=""
             if [ $version = nexus ]; then features="--no-default-features"; fi
-            $build --locked --release --bin rulix $features
+            $build --release --bin rulix $features
             mkdir -p staging/$version
             cp "target/${{ matrix.target }}/release/rulix$exe" staging/$version/
           done
