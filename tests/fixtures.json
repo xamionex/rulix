@@ -1086,5 +1086,91 @@
     }
    ]
   }
+ },
+ "optional_setting": {
+  "graph": {
+   "nodes": {
+    "e": {
+     "kind": "event",
+     "function": "on_kill",
+     "inputs": {
+      "arg0": {
+       "kind": "str",
+       "value": "anyone"
+      }
+     },
+     "pos": [
+      40,
+      40
+     ]
+    },
+    "a": {
+     "kind": "call",
+     "function": "log",
+     "inputs": {
+      "arg0": {
+       "kind": "call",
+       "name": "nearest_enemy",
+       "args": [
+        {
+         "kind": "number",
+         "value": 1
+        },
+        {
+         "kind": "number",
+         "value": 2
+        }
+       ]
+      }
+     },
+     "pos": [
+      400,
+      40
+     ]
+    },
+    "b": {
+     "kind": "call",
+     "function": "log",
+     "inputs": {
+      "arg0": {
+       "kind": "call",
+       "name": "nearest_enemy",
+       "args": [
+        {
+         "kind": "number",
+         "value": 1
+        },
+        {
+         "kind": "number",
+         "value": 2
+        },
+        {
+         "kind": "bool",
+         "value": true
+        }
+       ]
+      }
+     },
+     "pos": [
+      760,
+      40
+     ]
+    }
+   },
+   "links": [
+    {
+     "from": "e",
+     "from_port": "exec_out",
+     "to": "a",
+     "to_port": "exec_in"
+    },
+    {
+     "from": "a",
+     "from_port": "exec_out",
+     "to": "b",
+     "to_port": "exec_in"
+    }
+   ]
+  }
  }
 }

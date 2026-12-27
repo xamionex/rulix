@@ -144,7 +144,7 @@ namespace Rulix
         }
 
         /// <summary>A boss waits in its arena until you come in. The game lets nobody hit it before that.</summary>
-        private static bool WaitsForFight(Character c)
+        public static bool WaitsForFight(Character c)
         {
             if (!c.boss) return false;
             int arena = Player == null ? -1 : GameStateManager.GetMainPlayer().camMgr.latestArenaIdx;

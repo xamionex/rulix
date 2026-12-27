@@ -3,6 +3,7 @@
 ## 0.5.0
 - Before Damage in Salt and Sanctuary starts once per hit, no matter how many types of damage the hit has. Tick Once per damage type to start it for every type like before, then a Chance can roll several times per hit
 - Online friends in Salt and Sacrifice see the effects that rules give, like poison, fire or the glow of champions
+- Nearest Enemy and the example Swap places leave out bosses that still wait in their arena. Tick Include waiting bosses to find them too
 
 ## 0.4.0
 - Add 22 examples and sort the menu into groups. There are new attacks, challenges and ways to get salt, a radar, a boss timer, and rules with effects like poison and fire

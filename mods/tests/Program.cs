@@ -136,6 +136,12 @@ void Frames(Engine engine, int count) { for (int i = 0; i < count; i++) engine.U
     Check(host.Logged.Count == 1, "a repeated error is logged once");
 }
 {
+    var (engine, host) = Load("optional_setting");
+    engine.Handle("nearest_enemy", (a, e) => a.Length);
+    engine.Fire("on_kill", "target", 1.0, "x", 0.0, "y", 0.0);
+    Equal("2|3", host.Text, "a text works with and without a setting that is newer than it");
+}
+{
     var host = new FakeSession { IsHost = true };
     var guest = new FakeSession { Peer = host };
     host.Peer = guest;

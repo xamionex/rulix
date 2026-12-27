@@ -81,11 +81,11 @@ namespace Rulix
 
         public IEnumerable<Character> Enemies() { return Api.All.Where(c => Alive(c) && Api.IsEnemy(c)); }
 
-        public Character NearestEnemy(Character to) { return to == null ? null : NearestEnemy(to.loc.X, to.loc.Y); }
+        public Character NearestEnemy(Character to) { return to == null ? null : NearestEnemy(to.loc.X, to.loc.Y, false); }
 
-        public Character NearestEnemy(double x, double y)
+        public Character NearestEnemy(double x, double y, bool waitingBosses)
         {
-            return Enemies().OrderBy(c => (c.loc.X - x) * (c.loc.X - x) + (c.loc.Y - y) * (c.loc.Y - y)).FirstOrDefault();
+            return Enemies().Where(c => waitingBosses || !Api.WaitsForFight(c)).OrderBy(c => (c.loc.X - x) * (c.loc.X - x) + (c.loc.Y - y) * (c.loc.Y - y)).FirstOrDefault();
         }
 
         public static bool Fits(Character c, string who)

@@ -11,6 +11,8 @@ namespace Rulix
         public bool IsEvent;
         public bool Returns;
         public int Params;
+        /// <summary>How many of them have to be there. Rules from before a new setting existed don't have it when they call the function in a text.</summary>
+        public int Required;
         public string[] Outputs;
         public bool Offline;
     }
@@ -44,12 +46,14 @@ namespace Rulix
                 var obj = MiniJson.AsObject(item);
                 var games = MiniJson.AsArray(MiniJson.Field(obj, "games"));
                 if (games != null && !games.Contains(game)) continue;
+                var settings = MiniJson.AsArray(MiniJson.Field(obj, "params")) ?? new List<object>();
                 var info = new NodeInfo
                 {
                     Name = MiniJson.Str(MiniJson.Field(obj, "name")),
                     IsEvent = key == "events",
                     Returns = MiniJson.Bool(MiniJson.Field(obj, "returns")),
-                    Params = (MiniJson.AsArray(MiniJson.Field(obj, "params")) ?? new List<object>()).Count,
+                    Params = settings.Count,
+                    Required = settings.Count(s => !MiniJson.Bool(MiniJson.Field(MiniJson.AsObject(s), "optional"))),
                     Outputs = (MiniJson.AsArray(MiniJson.Field(obj, "outputs")) ?? new List<object>()).Select(o => MiniJson.Str(o)).ToArray(),
                     Offline = MiniJson.Bool(MiniJson.Field(obj, "offline")),
                 };

@@ -37,6 +37,9 @@ struct Param {
     #[serde(rename = "type")]
     ty: String,
     default: String,
+    /// Texts from before this setting existed call the function without it, and that stays allowed. Only the last settings can be optional.
+    #[serde(default)]
+    optional: bool,
 }
 
 /// The catalogs live as long as the app, so their texts can too.
@@ -104,7 +107,7 @@ fn build(game: Game) -> Catalog {
                 let names: Vec<_> = node.params.iter().map(|p| p.name.as_str()).collect();
                 ApiFn {
                     signature: text(format!("{}({})", node.name, names.join(", "))),
-                    min_args: names.len(),
+                    min_args: node.params.iter().filter(|p| !p.optional).count(),
                     max_args: names.len(),
                     returns_value: node.returns,
                     category: text(node.category),
@@ -232,7 +235,7 @@ mod tests {
     use crate::keys::UsedKeys;
     use crate::rules::{RuleFile, examples};
     use sas_ui::script::ast::Expr;
-    use sas_ui::script::graph::{GraphScript, fill_defaults, node_for_event};
+    use sas_ui::script::graph::{GraphScript, NodeKind, default_node_for_kind, fill_defaults, node_for_event};
     use sas_ui::script::graph_validate::validate_graph_script;
     use sas_ui::script::{api, parse_expr_text};
     use std::collections::{BTreeMap, HashSet};
@@ -257,6 +260,22 @@ mod tests {
                     assert!(api::choices(ty).unwrap().iter().any(|c| c.value == text_literal(value)), "{}: there is no {ty} {value}", example.name);
                 }
             }
+        }
+    }
+
+    /// A call inside a text doesn't get new settings, so it has to work without them.
+    fn old_texts_still_work() {
+        for (text, ok) in [("nearest_enemy(1, 2)", true), ("nearest_enemy(1, 2, true)", true), ("nearest_enemy(1)", false)] {
+            let mut wait = default_node_for_kind(NodeKind::Wait);
+            wait.inputs.insert("seconds".to_string(), parse_expr_text(text).unwrap());
+            let mut script = GraphScript::default();
+            script.graph.add_node(wait);
+            assert_eq!(validate_graph_script(&script).is_empty(), ok, "{text}");
+        }
+        // Only the number of settings is compared, so an optional one can't come before the others.
+        let file: NodeFile = serde_json::from_str(NODES).unwrap();
+        for node in file.functions {
+            assert!(node.params.is_sorted_by_key(|p| p.optional), "{} has an optional setting before the others", node.name);
         }
     }
 
@@ -290,6 +309,7 @@ mod tests {
                 assert_eq!(old.graph.nodes[&id].inputs["arg0"], Expr::Str { value: "boss".to_string() });
                 assert_eq!(old.graph.nodes[&id].inputs.get("arg1"), added.map(|value| Expr::Bool { value }).as_ref());
             }
+            old_texts_still_work();
             // And rules from before there were controller buttons don't get one.
             let mut key = node_for_event(api::event_def("key_pressed").unwrap());
             key.inputs.insert("arg0".to_string(), Expr::Str { value: "G".to_string() });

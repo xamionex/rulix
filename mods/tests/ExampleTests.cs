@@ -26,6 +26,8 @@ internal sealed class ExampleTests
         /// <summary>What is left of someone's health in percent when it drops.</summary>
         public double Percent = 20;
         public double[] Enemies = { Enemy, Other, FarEnemy, Boss };
+        /// <summary>Bosses that wait in their arena for the fight.</summary>
+        public double[] Waiting = new double[0];
         /// <summary>Whether every Chance is true. Without a value it is up to luck.</summary>
         public bool? Lucky = true;
         private readonly List<string> _done = new List<string>();
@@ -37,7 +39,7 @@ internal sealed class ExampleTests
             {
                 { "player", a => Me },
                 { "enemy_list", a => Val.List(Enemies.Select(Val.Number)) },
-                { "nearest_enemy", a => Enemies.DefaultIfEmpty(-1).First() },
+                { "nearest_enemy", a => Enemies.Where(e => a[2].Truthy() || !Waiting.Contains(e)).DefaultIfEmpty(-1).First() },
                 { "char_is", a => Is(a[0].AsNumber(), a[1].AsString()) },
                 { "char_name", a => "monster" + a[0].Display() },
                 { "char_title", a => "Monster " + a[0].Display() },
@@ -350,6 +352,8 @@ internal sealed class ExampleTests
             var empty = Play(game, name);
             empty.Enemies = new double[0];
             _equal(name == "Radar" ? "message No enemies near you 3" : "", empty.Press(name == "Radar" ? "T" : "H") + string.Join("|", empty.Logged), name + " without enemies");
+            empty.Enemies = empty.Waiting = new[] { Boss };
+            _equal(name == "Radar" ? "message 1 near you, the closest is on the right 4" : "", empty.Press(name == "Radar" ? "T" : "H") + string.Join("|", empty.Logged), name + " with a boss that still waits");
         }
 
         var timer = Play(game, "Boss timer").Wait(1);

@@ -298,7 +298,7 @@ namespace Rulix
         {
             if (!Nodes.Functions.TryGetValue(name, out var info) || !_handlers.TryGetValue(name, out var handler))
                 throw new RuleException("this game or this version of the mod does not have '" + name + "'");
-            if (args.Length != info.Params) throw new RuleException("'" + name + "' expects " + info.Params + " value(s), got " + args.Length);
+            if (args.Length < info.Required || args.Length > info.Params) throw new RuleException("'" + name + "' expects " + info.Params + " value(s), got " + args.Length);
             if (wantValue && !info.Returns) throw new RuleException("'" + name + "' has no value");
             var result = handler(args, run.Event);
             if (run.Event.Changed) run.TakeEventValues();

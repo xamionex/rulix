@@ -95,7 +95,7 @@ namespace Rulix
 
             engine.Handle("player", (a, e) => characters.Handle(Api.Player));
             engine.Handle("enemy_list", (a, e) => Val.List(characters.Enemies().Select(c => Val.Number(characters.Handle(c)))));
-            engine.Handle("nearest_enemy", (a, e) => characters.Handle(characters.NearestEnemy(a[0].AsNumber(), a[1].AsNumber())));
+            engine.Handle("nearest_enemy", (a, e) => characters.Handle(characters.NearestEnemy(a[0].AsNumber(), a[1].AsNumber(), a.Length > 2 && a[2].Truthy())));
             engine.Handle("is_alive", (a, e) => Characters.Alive(characters.Find(a[0])));
             engine.Handle("char_is", (a, e) =>
             {
