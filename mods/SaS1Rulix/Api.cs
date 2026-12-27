@@ -14,6 +14,7 @@ using ProjectTower.audio;
 using ProjectTower.character.update;
 using ProjectTower.game;
 using ProjectTower.gamestate;
+using ProjectTower.hit;
 using ProjectTower.hud;
 using ProjectTower.map;
 using ProjectTower.texturesheet;
@@ -27,6 +28,7 @@ namespace Rulix
         public const int BuffCount = CharBuffs.TOTAL_BUFFS;
         public static readonly HashSet<int> Debuffs = BuffNames.Debuffs(typeof(CharBuffs));
         private const int HumanType = 0, MonsterType = 1, MimicType = 8;
+        private const int FireDamage = 2, LightningDamage = 3, PoisonDamage = 5;
 
         private delegate int AddCharacterCall(string monster, Vector2 loc, int face, int keyIdx, int team);
         private delegate void DamageCall(CharUpdate update, Vector2 loc, float amount, int attackType);
@@ -108,6 +110,24 @@ namespace Rulix
         {
             if (attacker != c) Blame(c, attacker);
             ShowDamage(c.update, c.loc - new Vector2(0f, 60f), amount, 0);
+        }
+
+        /// <summary>
+        /// How much health the current hit takes right away, with all types of damage together.
+        /// The game takes them one after the other in HitDamage.Damage. Poison and most of fire and lightning come later, as an effect.
+        /// </summary>
+        public static float DirectDamage(Character c, bool block)
+        {
+            float total = 0f;
+            for (int type = 0; type < HitManager.hVal.Length; type++)
+            {
+                if (type == PoisonDamage || HitManager.hVal[type] <= 0f) continue;
+                float part = c.stats.GetAdjustedDamage(HitManager.hVal[type], type);
+                if (block) part = c.stats.GetBlockAdjustedDamage(part, type);
+                if (type == FireDamage || type == LightningDamage) part *= 0.25f;
+                total += Math.Max(0f, part);
+            }
+            return total;
         }
 
         public static void Teleport(Character c, Vector2 loc)
@@ -264,10 +284,43 @@ namespace Rulix
         /// <summary>Damage calls ReduceHealth itself, and the rules must only see that once.</summary>
         private static bool _inDamage;
 
+        /// <summary>The one who is being hit right now, and how much of the damage the rules for whole hits leave. 1 is all of it.</summary>
+        private static Character _hit;
+        private static double _left;
+
+        // Goes last, because other mods change the strength of a hit here. SaSTogether also stops hits on friends here, their own game does those.
+        [HarmonyPrefix, HarmonyPriority(Priority.Last), HarmonyPatch(typeof(HitDamage), "Damage")]
+        private static void BeforeWholeHit(Character c, bool block, bool __runOriginal)
+        {
+            if (!__runOriginal) return;
+            Plugin.Guard(h =>
+            {
+                float total = Api.DirectDamage(c, block);
+                _left = total > 0f ? h.Characters.BeforeWholeHit(c, total) / (double)total : 1.0;
+                _hit = c;
+            });
+        }
+
+        [HarmonyFinalizer, HarmonyPatch(typeof(HitDamage), "Damage")]
+        private static void AfterWholeHit() { _hit = null; }
+
         private static float Before(Character c, float amount)
         {
-            Plugin.Guard(h => amount = h.Characters.BeforeDamage(c, amount));
+            Plugin.Guard(h =>
+            {
+                // A rule can use the Damage node in the middle of a hit, and that is no part of it.
+                bool partOfHit = c == _hit && !h.Characters.HurtByRule;
+                amount = partOfHit ? h.Characters.BeforePartOfHit(c, WhatIsLeft(c, amount)) : h.Characters.BeforeDamage(c, amount);
+            });
             return amount;
+        }
+
+        /// <summary>When a rule wants to take exactly all the health, rounding must not leave a tiny rest of it.</summary>
+        private static float WhatIsLeft(Character c, float amount)
+        {
+            if (_left == 1.0) return amount;
+            float part = (float)(amount * _left);
+            return part > 0f && Math.Abs(c.hp - part) < 0.001f ? c.hp : part;
         }
 
         // Hits come through Damage, which also shows the number.

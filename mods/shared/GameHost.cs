@@ -314,6 +314,11 @@ namespace Rulix
                 case "on_kill": return Fits(context, settings[0]) && FromAllowedPlayer(context, settings, true);
                 case "on_deal_damage": return Fits(context, settings[0]) && FromAllowedPlayer(context, settings, false);
                 case "before_damage":
+                    {
+                        // Only the parts of a hit and the hit as a whole have this value. Rules from before the setting existed want the whole hit.
+                        bool perType = settings.Length > 1 && settings[1].Truthy();
+                        return (!context.Values.TryGetValue("per_type", out var part) || part.Truthy() == perType) && Fits(context, settings[0]);
+                    }
                 case "before_death":
                 case "on_death":
                 case "on_hurt":

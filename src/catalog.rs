@@ -279,16 +279,16 @@ mod tests {
                     assert!(parse_expr_text(param.default).is_ok(), "default of {name}.{}", param.name);
                 }
             }
-            // Rules from before the setting for online players existed get it with its default.
+            // Rules from before a setting existed get it with its default. Hits only have types of damage in Sanctuary.
             let mut old = GraphScript::default();
-            for (event, online) in [("on_kill", true), ("on_deal_damage", false)] {
+            for (event, added) in [("on_kill", Some(true)), ("on_deal_damage", Some(false)), ("before_damage", (game == Game::Sas1).then_some(false))] {
                 let mut node = node_for_event(api::event_def(event).unwrap());
                 node.inputs.insert("arg0".to_string(), Expr::Str { value: "boss".to_string() });
                 old.graph = Default::default();
                 let id = old.graph.add_node(node);
                 fill_defaults(&mut old);
                 assert_eq!(old.graph.nodes[&id].inputs["arg0"], Expr::Str { value: "boss".to_string() });
-                assert_eq!(old.graph.nodes[&id].inputs["arg1"], Expr::Bool { value: online });
+                assert_eq!(old.graph.nodes[&id].inputs.get("arg1"), added.map(|value| Expr::Bool { value }).as_ref());
             }
             // And rules from before there were controller buttons don't get one.
             let mut key = node_for_event(api::event_def("key_pressed").unwrap());

@@ -156,16 +156,29 @@ namespace Rulix
         }
 
         /// <summary>Called by the game right before someone loses health. Returns how much it should be after the rules had their say.</summary>
-        public float BeforeDamage(Character c, float amount)
+        public float BeforeDamage(Character c, float amount) { return BeforeDeath(c, AskRules(c, amount, null)); }
+
+        /// <summary>For a hit that the game splits into types like physical and fire. This gets all of them together and comes before the parts.</summary>
+        public float BeforeWholeHit(Character c, float amount) { return AskRules(c, amount, false); }
+
+        /// <summary>For one type of damage of such a hit. The rules that wanted the whole hit had their say already.</summary>
+        public float BeforePartOfHit(Character c, float amount) { return BeforeDeath(c, AskRules(c, amount, true)); }
+
+        /// <summary>The last value says which rules start, those that want every type on its own or the others. Null is for damage that has no parts, so it starts both.</summary>
+        private float AskRules(Character c, float amount, bool? perType)
         {
             var engine = _host.Engine;
-            if (amount <= 0f || !engine.Enabled || !_host.InWorld || !Alive(c)) return amount;
-            if (!HurtByRule && engine.Listens("before_damage"))
-            {
-                var hit = engine.Fire("before_damage", "target", Handle(c), "attacker", Handle(LastAttacker(c)), "amount", amount, "x", c.loc.X, "y", c.loc.Y);
-                amount = hit.Cancelled ? 0f : (float)hit.Values["amount"].AsNumber();
-            }
-            if (amount < c.hp || !Alive(c) || !Api.DiesWithoutHealth(c)) return amount;
+            if (amount <= 0f || HurtByRule || !engine.Listens("before_damage") || !_host.InWorld || !Alive(c)) return amount;
+            var values = new List<object> { "target", Handle(c), "attacker", Handle(LastAttacker(c)), "amount", amount, "x", c.loc.X, "y", c.loc.Y };
+            if (perType != null) values.AddRange(new object[] { "per_type", perType });
+            var hit = engine.Fire("before_damage", values.ToArray());
+            return hit.Cancelled ? 0f : (float)hit.Values["amount"].AsNumber();
+        }
+
+        private float BeforeDeath(Character c, float amount)
+        {
+            var engine = _host.Engine;
+            if (amount < c.hp || !engine.Enabled || !_host.InWorld || !Alive(c) || !Api.DiesWithoutHealth(c)) return amount;
             var slot = _slots[c.ID];
             if (engine.Now >= slot.SafeUntil)
             {
