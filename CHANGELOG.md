@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+- Online friends in Salt and Sanctuary see the effects that rules give too, on enemies and on players: fire, poison, lightning, light, shields, glowing weapons and all the others
+- Give Effect also works on online friends in Salt and Sanctuary. Before, it did nothing to them
+
 ## 0.5.0
 - Before Damage in Salt and Sanctuary starts once per hit, no matter how many types of damage the hit has. Tick Once per damage type to start it for every type like before, then a Chance can roll several times per hit
 - Online friends in Salt and Sacrifice see the effects that rules give, like poison, fire or the glow of champions

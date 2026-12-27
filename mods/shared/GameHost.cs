@@ -157,7 +157,8 @@ namespace Rulix
             Engine.Update(seconds);
         }
 
-        private bool HostRuns { get { return _online != null && _online.HostRuns && Api.PauseReason() == null; } }
+        /// <summary>True when we play with someone whose game runs the rules for us.</summary>
+        public bool HostRuns { get { return _online != null && _online.HostRuns && Api.PauseReason() == null; } }
 
         /// <summary>Says when the rules go off, and also when they are on again.</summary>
         private void TellStatus()

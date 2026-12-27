@@ -33,6 +33,7 @@ namespace Rulix
         private delegate int AddCharacterCall(string monster, Vector2 loc, int face, int keyIdx, int team);
         private delegate void DamageCall(CharUpdate update, Vector2 loc, float amount, int attackType);
         private delegate void SetBuffCall(CharBuffs buffs, int stat, float value, float build);
+        private delegate float BuffSpeedCall(CharBuffs buffs, int stat);
 
         private static readonly AddCharacterCall AddCharacter = AccessTools.MethodDelegate<AddCharacterCall>(
             AccessTools.Method(typeof(CharMgr), "AddCharacter", new[] { typeof(string), typeof(Vector2), typeof(int), typeof(int), typeof(int) }));
@@ -40,6 +41,7 @@ namespace Rulix
             AccessTools.Method(typeof(CharUpdate), "Damage", new[] { typeof(Vector2), typeof(float), typeof(int) }));
         private static readonly SetBuffCall SetBuffValue = AccessTools.MethodDelegate<SetBuffCall>(
             AccessTools.Method(typeof(CharBuffs), "SetBuff", new[] { typeof(int), typeof(float), typeof(float) }));
+        private static readonly BuffSpeedCall SpeedOfBuff = AccessTools.MethodDelegate<BuffSpeedCall>(AccessTools.Method(typeof(CharBuffs), "GetMagicBuffVal"));
         private static readonly Action<Character, bool> Aggro = AccessTools.MethodDelegate<Action<Character, bool>>(AccessTools.Method(typeof(Character), "Aggro"));
 
         public static Character[] All { get { return CharMgr.character; } }
@@ -197,16 +199,39 @@ namespace Rulix
 
         public static void SetBuff(Character c, int buff, float power, float seconds)
         {
+            if (OnlineEffects.GiveToFriend(c, buff, power, seconds)) return;
             SetBuffValue(c.buffs, buff, TimedBuffs.Contains(buff) ? seconds : power, FullDose);
-            if (buff == CharBuffs.CHAR_BUFF_UPSIDE_DOWN) CountDown(c.buffs, buff);
+            // In the game this effect stays until something ends it. With a speed it counts down on its own, like poison does.
+            if (buff == CharBuffs.CHAR_BUFF_UPSIDE_DOWN) SetRest(c.buffs, buff, seconds, 1f);
+            OnlineEffects.Track(c, buff);
         }
 
-        /// <summary>In the game this effect stays until something ends it. With a speed it counts down on its own, like poison does.</summary>
-        private static void CountDown(CharBuffs buffs, int buff)
+        /// <summary>How much of an effect goes away per second. For those that count down in seconds the game doesn't use it.</summary>
+        public static float BuffSpeed(Character c, int buff) { return SpeedOfBuff(c.buffs, buff); }
+
+        /// <summary>For the copy of a character that another game runs. A new effect starts with its sound and its flames.</summary>
+        public static void CopyBuff(Character c, int buff, float left, float speed, bool isNew)
+        {
+            if (isNew && left > 0f) SetBuffValue(c.buffs, buff, left, FullDose);
+            SetRest(c.buffs, buff, left, speed);
+        }
+
+        /// <summary>Ends every effect of a copy at once.</summary>
+        public static void ClearBuffs(Character c)
+        {
+            for (int buff = 0; buff < BuffCount; buff++) SetRest(c.buffs, buff, 0f, 0f);
+            c.draw.weaponElem = 0f;
+        }
+
+        /// <summary>Sets how much is left of an effect and how much of that goes away per second.</summary>
+        private static void SetRest(CharBuffs buffs, int buff, float left, float speed)
         {
             var all = Traverse.Create(buffs).Field("charbuffs").GetValue<Array>();
             var entry = all.GetValue(buff);
-            Traverse.Create(entry).Field("dps").SetValue(1f);
+            var fields = Traverse.Create(entry);
+            fields.Field("totalVal").SetValue(left);
+            fields.Field("dps").SetValue(speed);
+            fields.Field("buildup").SetValue(left > 0f ? FullDose : 0f);
             all.SetValue(entry, buff);
         }
 
@@ -233,7 +258,12 @@ namespace Rulix
         public static string PauseReason() { return null; }
 
         /// <summary>The co-op session, or null when there is no co-op to talk through. Call when every mod is loaded.</summary>
-        public static ISession FindSession(Harmony harmony, Action<string> log) { return Together.Find(harmony, log); }
+        public static ISession FindSession(Harmony harmony, Action<string> log)
+        {
+            var session = Together.Find(harmony, log);
+            if (session != null) OnlineEffects.Start(session, harmony, log);
+            return session;
+        }
 
         public static IEnumerable<KeyValuePair<string, KeyValuePair<string, string>[]>> Choices()
         {
@@ -263,7 +293,14 @@ namespace Rulix
     internal static class Hooks
     {
         [HarmonyPostfix, HarmonyPatch(typeof(GameUpdate), "Update")]
-        private static void Frame() { Plugin.Guard(h => h.Frame()); }
+        private static void Frame()
+        {
+            Plugin.Guard(h =>
+            {
+                h.Frame();
+                if (!Api.InWorld) OnlineEffects.Forget();
+            });
+        }
 
         [HarmonyPostfix, HarmonyPatch(typeof(GameUpdate), "UpdateGame")]
         private static void World()
@@ -272,6 +309,7 @@ namespace Rulix
             {
                 h.WorldFrame(Game1.frameTime);
                 h.UpdateKeys();
+                if (Api.InWorld) OnlineEffects.Update(h.Engine.Enabled || h.HostRuns);
             });
         }
 
@@ -338,9 +376,12 @@ namespace Rulix
 
         // Poison, burning and falls only come through here.
         [HarmonyPrefix, HarmonyPatch(typeof(CharUpdate), "ReduceHealth")]
-        private static void BeforeLoss(Character ___c, ref float p)
+        private static bool BeforeLoss(Character ___c, ref float p)
         {
+            // Copies only show an effect. The game that runs the character takes the health.
+            if (___c == OnlineEffects.Showing) return false;
             if (!_inDamage) p = Before(___c, p);
+            return true;
         }
     }
 }

@@ -14,7 +14,7 @@ namespace Rulix
     internal sealed class Together : ISession
     {
         /// <summary>SaSTogether counts up from 1 and is at 49, so this leaves it a lot of room.</summary>
-        private const byte PacketNumber = 240;
+        private const byte RulesPacket = 240, EffectsPacket = 241;
         private const string Unsupported = "Rules are off: this version of SaSTogether doesn't work with Rulix online";
 
         private static Together _instance;
@@ -27,6 +27,10 @@ namespace Rulix
         private readonly bool _works;
 
         public event Action<string, byte[]> Received;
+        public event Action<string, byte[]> ReceivedEffects;
+
+        /// <summary>Null when this version of SaSTogether is too different for that.</summary>
+        public Copies Copies { get; private set; }
 
         /// <summary>Null without SaSTogether. Call when every mod is loaded.</summary>
         public static Together Find(Harmony harmony, Action<string> log)
@@ -41,30 +45,40 @@ namespace Rulix
             _inSession = AccessTools.MethodDelegate<Func<bool>>(AccessTools.PropertyGetter(session, "InSession"));
             try
             {
-                Type Get(string name) { return mod.GetType("SaSTogether." + name, true); }
-                T Need<T>(T member, string name) where T : class { return member ?? throw new MissingMemberException(name); }
-                var peer = Get("Session.Peer");
-                var transport = Get("Networking.SteamTransport");
-                var reader = Get("Networking.BitReader");
+                var peer = Class(mod, "Session.Peer");
+                var transport = Class(mod, "Networking.SteamTransport");
+                var reader = Class(mod, "Networking.BitReader");
                 _isHost = AccessTools.MethodDelegate<Func<bool>>(Need(AccessTools.PropertyGetter(session, "IsHost"), "IsHost"));
                 _peers = Need(AccessTools.Field(session, "Peers")?.GetValue(null) as IDictionary, "Peers");
                 _peerId = Need(AccessTools.Field(peer, "Id"), "Id");
                 _verified = Need(AccessTools.Field(peer, "Verified"), "Verified");
                 _peerInvades = Need(AccessTools.Field(peer, "IsInvader"), "IsInvader");
                 _peerName = Need(AccessTools.PropertyGetter(peer, "DisplayName"), "DisplayName");
-                _weInvade = Need(AccessTools.Field(Get("World.Invasion"), "IsInvading"), "IsInvading");
+                _weInvade = Need(AccessTools.Field(Class(mod, "World.Invasion"), "IsInvading"), "IsInvading");
                 _send = Need(AccessTools.Method(transport, "Send", new[] { _peerId.FieldType, typeof(byte[]), typeof(int), typeof(bool) }), "Send");
                 _bitsLeft = Need(AccessTools.PropertyGetter(reader, "BitsRemaining"), "BitsRemaining");
                 _readBytes = Need(AccessTools.Method(reader, "ReadBytes", new[] { typeof(int) }), "ReadBytes");
-                _setCheatState = Need(AccessTools.Method(Get("Api.MatchmakingGuard"), "SetCheatState"), "SetCheatState");
+                _setCheatState = Need(AccessTools.Method(Class(mod, "Api.MatchmakingGuard"), "SetCheatState"), "SetCheatState");
                 harmony.Patch(Need(AccessTools.Method(session, "Dispatch"), "Dispatch"), prefix: new HarmonyMethod(typeof(Together), nameof(BeforeDispatch)));
                 _works = true;
             }
             catch (Exception e)
             {
                 log("Rules stay off online, this version of SaSTogether is different: " + e.Message);
+                return;
+            }
+            try
+            {
+                Copies = new Copies(mod, _peers);
+            }
+            catch (Exception e)
+            {
+                log("Friends don't see the effects of rules, this version of SaSTogether is different: " + e.Message);
             }
         }
+
+        internal static Type Class(Assembly mod, string name) { return mod.GetType("SaSTogether." + name, true); }
+        internal static T Need<T>(T member, string name) where T : class { return member ?? throw new MissingMemberException(name); }
 
         public bool Active { get { return _inSession(); } }
         public bool IsHost { get { return _works && _isHost(); } }
@@ -88,13 +102,16 @@ namespace Rulix
             }
         }
 
-        public void Send(string player, byte[] data)
+        public void Send(string player, byte[] data) { Send(RulesPacket, player, data); }
+        public void SendEffects(string player, byte[] data) { Send(EffectsPacket, player, data); }
+
+        private void Send(byte number, string player, byte[] data)
         {
             var to = ulong.Parse(player);
             // A peer is only sure to understand us once SaSTogether checked their version.
             if (!_works || !_peers.Contains(to) || !(bool)_verified.GetValue(_peers[to])) return;
             var packet = new byte[data.Length + 1];
-            packet[0] = PacketNumber;
+            packet[0] = number;
             data.CopyTo(packet, 1);
             _send.Invoke(null, new[] { _peerId.GetValue(_peers[to]), packet, packet.Length, true });
         }
@@ -107,15 +124,18 @@ namespace Rulix
         /// <summary>Takes our packets before SaSTogether looks at them.</summary>
         private static bool BeforeDispatch(object __0, object __1, object __2)
         {
-            if (Convert.ToInt32(__1) != PacketNumber) return true;
-            Plugin.Guard(host => _instance.Take(__0.ToString(), __2));
+            int number = Convert.ToInt32(__1);
+            if (number != RulesPacket && number != EffectsPacket) return true;
+            Plugin.Guard(host => _instance.Take(number, __0.ToString(), __2));
             return false;
         }
 
-        private void Take(string sender, object reader)
+        private void Take(int number, string sender, object reader)
         {
             if (!ulong.TryParse(sender, out ulong from) || !_peers.Contains(from) || !(bool)_verified.GetValue(_peers[from])) return;
-            Received?.Invoke(sender, (byte[])_readBytes.Invoke(reader, new object[] { (int)_bitsLeft.Invoke(reader, null) / 8 }));
+            var data = (byte[])_readBytes.Invoke(reader, new object[] { (int)_bitsLeft.Invoke(reader, null) / 8 });
+            if (number == EffectsPacket) ReceivedEffects?.Invoke(sender, data);
+            else Received?.Invoke(sender, data);
         }
     }
 }
