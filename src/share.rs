@@ -133,6 +133,7 @@ fn positions(script: &mut GraphScript) -> impl Iterator<Item = &mut [f32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::keep_game;
     use crate::rules::{RuleFile, examples};
 
     fn file() -> RuleFile {
@@ -145,6 +146,7 @@ mod tests {
 
     #[test]
     fn codes_survive_chats_and_mean_the_same() {
+        let _active = keep_game(Game::Sas2);
         let file = file();
         let code = encode(Game::Sas2, file.rules.iter()).unwrap();
         let mut wrapped = String::new();

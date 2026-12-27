@@ -139,9 +139,11 @@ pub fn starter_script() -> GraphScript {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::keep_game;
 
     #[test]
     fn shared_rules_are_added_once() {
+        let _active = keep_game(Game::Sas1);
         let mut file = RuleFile::default();
         let examples = examples(Game::Sas1);
         file.add("Mine", examples[0].script.clone());

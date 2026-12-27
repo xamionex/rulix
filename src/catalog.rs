@@ -144,6 +144,15 @@ pub fn use_game(game: Game) {
     set_choices("button", buttons());
 }
 
+/// Tests run side by side but share the active catalog. Those that need one hold on to this until they are done.
+#[cfg(test)]
+pub fn keep_game(game: Game) -> std::sync::MutexGuard<'static, ()> {
+    static IN_USE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = IN_USE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    use_game(game);
+    guard
+}
+
 /// "Who" settings take a group or one kind of monster.
 pub fn set_who(monsters: &[Choice]) {
     let groups = [("anyone", "Anyone"), ("player", "Players"), ("enemy", "Enemies"), ("boss", "Bosses")];
@@ -251,12 +260,11 @@ mod tests {
         }
     }
 
-    /// One test, because the active catalog is shared by the whole process.
     #[test]
     fn nodes_and_fixtures_are_valid_for_both_games() {
         let fixtures: BTreeMap<String, GraphScript> = serde_json::from_str(include_str!("../tests/fixtures.json")).unwrap();
         for game in [Game::Sas1, Game::Sas2] {
-            use_game(game);
+            let _active = keep_game(game);
             let catalog = api::catalog();
             let mut names = HashSet::new();
             for name in catalog.functions.iter().map(|f| f.name).chain(catalog.events.iter().map(|e| e.name)) {
