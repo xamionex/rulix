@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.0
+- Online friends in Salt and Sacrifice see the effects that rules give, like poison, fire or the glow of champions
+
 ## 0.4.0
 - Add 22 examples and sort the menu into groups. There are new attacks, challenges and ways to get salt, a radar, a boss timer, and rules with effects like poison and fire
 - On Key Press also works with controller buttons, and with combos like L3+R3 or Shift+T

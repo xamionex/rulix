@@ -183,13 +183,7 @@ namespace Rulix
             }
         }
 
-        /// <summary>Some effects, like poison and frost, only start after several hits. This is more than anyone can resist, so one Give Effect is enough.</summary>
-        private const float FullBuild = 1000f;
-
-        public static void SetBuff(Character c, int buff, float power, float seconds)
-        {
-            c.buffs.SetBuff(buff, power, seconds, c.buffs.buff[buff].threshhold ? FullBuild : 0f);
-        }
+        public static void SetBuff(Character c, int buff, float power, float seconds) { OnlineEffects.Give(c, buff, power, seconds); }
 
         public static void PlaySound(string name) { PlaySnd(Sound.sfxIdx, name, Player.loc, false, -1); }
 
@@ -262,6 +256,7 @@ namespace Rulix
             {
                 h.WorldFrame(frameTime);
                 h.UpdateKeys();
+                OnlineEffects.Update(h.Engine.Enabled);
             });
         }
 
